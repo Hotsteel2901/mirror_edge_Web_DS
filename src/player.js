@@ -65,6 +65,8 @@ export function createPlayer(world, hooks) {
     slideSoundAcc: 0,
     wallCooldown: 0,
     onBounce: false,
+    boostCd: 0,
+    updraftSoundCd: 0,
     surface: 'concrete',
     lastSafe: { pos: new THREE.Vector3(world.spawnPoint.x, world.spawnPoint.y + 0.06, world.spawnPoint.z), yaw: world.spawnPoint.yaw },
     safeTimer: 0,
@@ -673,6 +675,8 @@ export function createPlayer(world, hooks) {
     P.physSteps++;
     if (P.wallCooldown > 0) P.wallCooldown -= dt;
     if (P.dashCd > 0) P.dashCd = Math.max(0, P.dashCd - dt);
+    if (P.boostCd > 0) P.boostCd = Math.max(0, P.boostCd - dt);
+    if (P.updraftSoundCd > 0) P.updraftSoundCd = Math.max(0, P.updraftSoundCd - dt);
     if (P.perfectRollWindow > 0) P.perfectRollWindow = Math.max(0, P.perfectRollWindow - dt);
     if (interactTimer > 0) interactTimer -= dt;
     P.interactTimer = interactTimer;
@@ -845,11 +849,23 @@ export function createPlayer(world, hooks) {
       jumpQueued = false;
     }
 
-    /* 蹬墙跑检测 */
-    if (P.moveState === 'normal' && !P.grounded && P.wallCooldown <= 0 && Math.abs(P.vel.y) < 7.0) {
+    /* 特殊地形区域：上升气流井（Updraft） & 蹬墙跑检测 */
+    if (P.moveState === 'normal' || P.moveState === 'slide') {
       for (const b of world.zones) {
-        if (P.pos.x >= b.min.x && P.pos.x <= b.max.x && P.pos.y >= b.min.y && P.pos.y <= b.max.y && P.pos.z >= b.min.z && P.pos.z <= b.max.z) {
-          if (P.vel.dot(b.tangent) > 6.5) {
+        if (P.pos.x < b.min.x || P.pos.x > b.max.x || P.pos.y < b.min.y || P.pos.y > b.max.y || P.pos.z < b.min.z || P.pos.z > b.max.z) continue;
+        if (b.name === 'updraftZone') {
+          P.grounded = false;
+          P.vel.y = Math.min(18.5, P.vel.y + (b.lift || 46) * dt);
+          P.fallStartY = Math.max(P.fallStartY, P.pos.y);
+          P.fovKick = Math.max(P.fovKick, 3.2);
+          if (P.updraftSoundCd <= 0) {
+            P.updraftSoundCd = 0.85;
+            audio.whoosh();
+            gain(85, 'UPDRAFT');
+            world.burst(new THREE.Vector3(P.pos.x, P.pos.y + 0.4, P.pos.z), 0x5ad7ff, 12, { life: 0.55, spread: 1.8, upBias: 2.2, gravity: -4, additive: true, size: 0.16 });
+          }
+        } else if (b.name === 'wallrunZone' && P.moveState === 'normal' && !P.grounded && P.wallCooldown <= 0 && Math.abs(P.vel.y) < 7.2) {
+          if (b.tangent && P.vel.dot(b.tangent) > 5.8) {
             enterWallrun(b);
             break;
           }
@@ -913,6 +929,21 @@ export function createPlayer(world, hooks) {
       world.burst(new THREE.Vector3(P.pos.x, P.pos.y, P.pos.z), 0xff5544, 20, { life: 0.6, spread: 3.2, upBias: 1.1, gravity: 6, additive: true, size: 0.16 });
       hooks.onToast('◎ 弹簧板 · SPRINGBOARD', 1300);
       return;
+    }
+    /* 动能加速带（Kinetic Boost Pad） */
+    if (P.grounded && groundBox && groundBox.kind === 'boost' && P.boostCd <= 0) {
+      P.boostCd = 0.65;
+      const bd = groundBox.boostDir || forwardVec();
+      const boostSpd = Math.max(18.2, horizSpeed() + 5.2) * skillEffect.sprintMult();
+      P.vel.x = bd.x * boostSpd;
+      P.vel.z = bd.z * boostSpd;
+      P.momentum = 1.0;
+      P.fovKick = Math.max(P.fovKick, 8.0);
+      P.trauma = Math.max(P.trauma, 0.2);
+      audio.dash();
+      gain(95, 'BOOST PAD');
+      world.burst(new THREE.Vector3(P.pos.x, P.pos.y + 0.15, P.pos.z), 0x4ef0ff, 18, { life: 0.45, spread: 2.2, upBias: 0.5, gravity: 2, additive: true, size: 0.15 });
+      hooks.onToast('⚡ 动能加速带 · KINETIC BOOST', 1100);
     }
     if (P.grounded && (!groundBox || groundBox.kind !== 'bounce')) P.onBounce = false;
 

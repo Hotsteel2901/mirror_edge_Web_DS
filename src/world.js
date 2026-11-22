@@ -2765,8 +2765,8 @@ export async function buildWorld(scene, progress = () => {}) {
     }
     /* 3) 塔顶滑索：从塔顶滑向邻区（配合塔身攀爬管，上下都有路） */
     for (const cell of cellList) {
-      if (towerZips >= 40 || !cell.towerInfo) continue;
-      if (hash2(cell.i + 907, cell.j + 911) > 0.55) continue;
+      if (towerZips >= 76 || !cell.towerInfo) continue;
+      if (hash2(cell.i + 907, cell.j + 911) > 0.78) continue;
       const ti = cell.towerInfo;
       let best = null, bestScore = 1e9;
       for (const nb of neighborsOf(cell)) {
@@ -2881,11 +2881,11 @@ export async function buildWorld(scene, progress = () => {}) {
     }
     /* 6) 屋顶红色跑道墙（原版红色管道动线） */
     for (const b of buildingBoxes) {
-      if (wallruns >= 34) break;
+      if (wallruns >= 82) break;
       const w = b.x1 - b.x0, d = b.z1 - b.z0;
-      if (w < 18 || d < 18) continue;
+      if (w < 14 || d < 14) continue;
       const r = hash2(Math.round(b.x0) + 431, Math.round(b.z0) + 433);
-      if (r > 0.18) continue;
+      if (r > 0.42) continue;
       const side = Math.floor(hash2(Math.round(b.x0) + 101, Math.round(b.z0) + 103) * 4);
       const inset = 1.0, h = 4.3;
       const dir = hash2(Math.round(b.x0) + 211, Math.round(b.z0) + 223) < 0.5 ? 1 : -1;
@@ -2915,10 +2915,10 @@ export async function buildWorld(scene, progress = () => {}) {
   function addClimbs() {
     let n = 0;
     for (const b of buildingBoxes) {
-      if (n >= 44) break;
-      if ((b.x1 - b.x0) < 12 || (b.z1 - b.z0) < 12) continue;
+      if (n >= 88) break;
+      if ((b.x1 - b.x0) < 11 || (b.z1 - b.z0) < 11) continue;
       const r = hash2(Math.round(b.x0) + 23, Math.round(b.z0) + 29);
-      if (r > 0.52) continue;
+      if (r > 0.74) continue;
       let higher = null, best = 1e9;
       for (const o of buildingBoxes) {
         if (o === b) continue;
@@ -3411,6 +3411,365 @@ export async function buildWorld(scene, progress = () => {}) {
     world.smokePool = pool;
   }
 
+
+  /* =========================================================================
+     ULTRA WORLD EXPANSION —— 建模 / 地图 / 布局 / 超级丰富特殊地形
+     · 动能加速带（Boost Pads） / 涡轮上升气流井（Updraft Vents）
+     · 双面连锁蹬墙走廊（Dual-Wall Chain Corridors） / 滑铲钻洞门架（Slide Gantries）
+     · 高空平衡工字钢梁（Balance Beams） / 8 座巨型可跑酷建筑塔吊（Tower Cranes）
+     · 跨区超长空中飞索（Express Sky-Ziplines）
+     · 屋顶玻璃采光穹顶 / 空中花园 / 太阳能光伏阵列 / 赛博霓虹建筑轮廓灯带
+     · 3 大全新立体跑酷地标：天空跑酷竞技场 / 双子玻璃塔连廊 / 海湾集装箱栈桥
+     ========================================================================= */
+  const boostMat = new THREE.MeshStandardMaterial({ color: 0x22e8ff, emissive: 0x00c8ff, emissiveIntensity: 0.95, roughness: 0.25, metalness: 0.4 });
+  const craneMat = new THREE.MeshStandardMaterial({ color: 0xf4b41a, roughness: 0.48, metalness: 0.38 });
+  const solarMat = new THREE.MeshStandardMaterial({ color: 0x122645, roughness: 0.16, metalness: 0.72 });
+  const woodDeckMat = new THREE.MeshStandardMaterial({ color: 0xb68452, roughness: 0.82, metalness: 0.04 });
+  const neonCyanMat = new THREE.MeshStandardMaterial({ color: 0x5ad7ff, emissive: 0x22c8ff, emissiveIntensity: 1.15, roughness: 0.2 });
+  const neonRedMat = new THREE.MeshStandardMaterial({ color: 0xff3b30, emissive: 0xff2218, emissiveIntensity: 1.05, roughness: 0.2 });
+  world.pulseMats.push(boostMat, neonCyanMat);
+
+  function addBoostPad(cx, y, cz, dirX, dirZ, len = 6.2, wid = 2.4) {
+    const d = new THREE.Vector3(dirX, 0, dirZ).normalize();
+    const yaw = Math.atan2(d.x, d.z);
+    const alongX = Math.abs(d.x) >= Math.abs(d.z);
+    const sx = alongX ? len : wid;
+    const sz = alongX ? wid : len;
+    batcher.box(sx + 0.3, 0.12, sz + 0.3, cx, y + 0.06, cz, darkTrimMat);
+    batcher.box(sx, 0.08, sz, cx, y + 0.14, cz, boostMat);
+    /* 两侧发光导轨 */
+    if (alongX) {
+      batcher.box(sx, 0.14, 0.12, cx, y + 0.17, cz - sz / 2, runnerMatBright);
+      batcher.box(sx, 0.14, 0.12, cx, y + 0.17, cz + sz / 2, runnerMatBright);
+    } else {
+      batcher.box(0.12, 0.14, sz, cx - sx / 2, y + 0.17, cz, runnerMatBright);
+      batcher.box(0.12, 0.14, sz, cx + sx / 2, y + 0.17, cz, runnerMatBright);
+    }
+    batcher.plane(Math.min(sx, sz) * 0.75, Math.min(sx, sz) * 0.75, cx, y + 0.19, cz, arrowMat, -Math.PI / 2, yaw);
+    addCollider(cx - sx / 2, cx + sx / 2, y, y + 0.24, cz - sz / 2, cz + sz / 2, 'boost', {
+      name: 'boostPad', boostDir: d, surface: 'metal',
+    });
+  }
+
+  function addSlideGantry(cx, y, cz, alongX = true, span = 5.4) {
+    const clearH = 1.16;
+    const beamH = 1.15;
+    if (alongX) {
+      /* 沿 X 方向跑过，横梁沿 Z 方向 */
+      batcher.box(0.32, clearH + beamH, 0.32, cx, y + (clearH + beamH) / 2, cz - span / 2, darkTrimMat);
+      batcher.box(0.32, clearH + beamH, 0.32, cx, y + (clearH + beamH) / 2, cz + span / 2, darkTrimMat);
+      batcher.box(0.9, beamH, span + 0.4, cx, y + clearH + beamH / 2, cz, hazardMat);
+      batcher.box(0.96, 0.16, span + 0.5, cx, y + clearH + 0.08, cz, runnerMatBright);
+      batcher.cyl(0.28, 0.28, span + 0.8, 10, cx, y + clearH + beamH + 0.28, cz, whitePanelMat, Math.PI / 2, 0, 0);
+      addCollider(cx - 0.48, cx + 0.48, y + clearH, y + clearH + beamH + 0.45, cz - span / 2 - 0.2, cz + span / 2 + 0.2, 'solid', { mantle: true, name: 'slideGantry', surface: 'metal' });
+    } else {
+      batcher.box(0.32, clearH + beamH, 0.32, cx - span / 2, y + (clearH + beamH) / 2, cz, darkTrimMat);
+      batcher.box(0.32, clearH + beamH, 0.32, cx + span / 2, y + (clearH + beamH) / 2, cz, darkTrimMat);
+      batcher.box(span + 0.4, beamH, 0.9, cx, y + clearH + beamH / 2, cz, hazardMat);
+      batcher.box(span + 0.5, 0.16, 0.96, cx, y + clearH + 0.08, cz, runnerMatBright);
+      batcher.cyl(0.28, 0.28, span + 0.8, 10, cx, y + clearH + beamH + 0.28, cz, whitePanelMat, 0, 0, Math.PI / 2);
+      addCollider(cx - span / 2 - 0.2, cx + span / 2 + 0.2, y + clearH, y + clearH + beamH + 0.45, cz - 0.48, cz + 0.48, 'solid', { mantle: true, name: 'slideGantry', surface: 'metal' });
+    }
+  }
+
+  function addUpdraftVent(cx, y, cz, height = 22, lift = 48) {
+    batcher.cyl(2.1, 2.35, 0.75, 10, cx, y + 0.375, cz, darkTrimMat);
+    batcher.cyl(1.75, 1.75, 0.82, 10, cx, y + 0.41, cz, metalTopMat);
+    batcher.cyl(1.92, 1.92, 0.14, 12, cx, y + 0.82, cz, neonCyanMat);
+    /* 四个风口护栏角柱 */
+    for (const [ox, oz] of [[-1.6, -1.6], [1.6, -1.6], [-1.6, 1.6], [1.6, 1.6]]) {
+      batcher.box(0.18, 0.95, 0.18, cx + ox, y + 0.48, cz + oz, runnerMatPlain);
+    }
+    smokeVents.push({ x: cx, y: y + 0.9, z: cz });
+    addCollider(cx - 2.1, cx + 2.1, y + 0.2, y + height, cz - 2.1, cz + 2.1, 'zone', {
+      name: 'updraftZone', lift,
+    });
+  }
+
+  function addBalanceBeam(x0, y0, z0, x1, y1, z1) {
+    const dx = x1 - x0, dy = y1 - y0, dz = z1 - z0;
+    const len = Math.hypot(dx, dz);
+    if (len < 3 || len > 44 || Math.abs(dy) > 3.5) return false;
+    const midX = (x0 + x1) / 2, midZ = (z0 + z1) / 2;
+    const topY = Math.max(y0, y1);
+    const alongX = Math.abs(dx) >= Math.abs(dz);
+    const sx = alongX ? len : 0.72;
+    const sz = alongX ? 0.72 : len;
+    batcher.box(sx, 0.36, sz, midX, topY - 0.18, midZ, runnerMatBright);
+    batcher.box(alongX ? len : 0.96, 0.10, alongX ? 0.96 : len, midX, topY - 0.05, midZ, whiteMat);
+    batcher.box(alongX ? len : 0.96, 0.10, alongX ? 0.96 : len, midX, topY - 0.34, midZ, darkTrimMat);
+    addCollider(midX - sx / 2 - 0.15, midX + sx / 2 + 0.15, topY - 0.38, topY + 0.04, midZ - sz / 2 - 0.15, midZ + sz / 2 + 0.15, 'solid', {
+      mantle: true, name: 'balanceBeam', surface: 'metal',
+    });
+    return true;
+  }
+
+  function addTowerCrane(cx, baseY, cz, mastH = 34, boomLen = 28, dirX = 1, dirZ = 0) {
+    const d = new THREE.Vector3(dirX, 0, dirZ).normalize();
+    const alongX = Math.abs(d.x) >= Math.abs(d.z);
+    const topY = baseY + mastH;
+    /* 塔身桁架四角立柱 + 横撑 */
+    for (const [ox, oz] of [[-0.85, -0.85], [0.85, -0.85], [-0.85, 0.85], [0.85, 0.85]]) {
+      batcher.box(0.24, mastH, 0.24, cx + ox, baseY + mastH / 2, cz + oz, craneMat);
+    }
+    for (let h = 3; h < mastH; h += 4.2) {
+      batcher.box(1.9, 0.2, 1.9, cx, baseY + h, cz, craneMat);
+    }
+    /* 攀爬管直通塔吊顶部！ */
+    addClimbEntry(cx - 1.15, cz, baseY, topY, cx, cz, cx - 2.0, cz);
+    /* 驾驶室 + 顶冠 */
+    batcher.box(2.6, 2.4, 2.6, cx, topY + 1.2, cz, whiteMat);
+    batcher.box(2.7, 1.1, 2.7, cx, topY + 1.4, cz, glassDarkMat);
+    batcher.box(1.6, 4.2, 1.6, cx, topY + 4.2, cz, craneMat);
+    /* 可跑酷主臂（Boom）+ 平衡配重臂 */
+    const bx = cx + d.x * (boomLen * 0.42);
+    const bz = cz + d.z * (boomLen * 0.42);
+    const sx = alongX ? boomLen : 1.75;
+    const sz = alongX ? 1.75 : boomLen;
+    batcher.box(sx, 0.45, sz, bx, topY - 0.2, bz, craneMat);
+    batcher.box(alongX ? boomLen : 1.3, 0.08, alongX ? 1.3 : boomLen, bx, topY + 0.06, bz, runnerMatPlain);
+    addCollider(bx - sx / 2, bx + sx / 2, topY - 0.45, topY + 0.12, bz - sz / 2, bz + sz / 2, 'solid', {
+      mantle: true, name: 'craneBoom', surface: 'metal',
+    });
+    /* 配重块 */
+    const cwX = cx - d.x * 8, cwZ = cz - d.z * 8;
+    batcher.box(alongX ? 10 : 2.2, 1.4, alongX ? 2.2 : 10, cwX, topY - 0.4, cwZ, concreteMat);
+    /* 主臂末端超级弹射台 */
+    const tipX = cx + d.x * (boomLen * 0.86);
+    const tipZ = cz + d.z * (boomLen * 0.86);
+    addSpringboard(tipX - 1.0, tipX + 1.0, topY + 0.05, topY + 0.35, tipZ - 1.0, tipZ + 1.0, [d.x * 16.5, 13.5, d.z * 16.5]);
+  }
+
+  function addGlassAtrium(b) {
+    const w = b.x1 - b.x0, d = b.z1 - b.z0;
+    const aw = Math.min(w * 0.46, 11), ad = Math.min(d * 0.46, 11);
+    const cx = (b.x0 + b.x1) / 2, cz = (b.z0 + b.z1) / 2;
+    const h = 3.2;
+    batcher.box(aw, h, ad, cx, b.h + h / 2, cz, glassMat);
+    batcher.box(aw + 0.3, 0.25, ad + 0.3, cx, b.h + h + 0.12, cz, whiteMat);
+    batcher.box(aw * 0.65, 1.4, ad * 0.65, cx, b.h + h + 0.85, cz, glassMat);
+    batcher.box(aw * 0.68, 0.2, ad * 0.68, cx, b.h + h + 1.62, cz, darkTrimMat);
+    addCollider(cx - aw / 2, cx + aw / 2, b.h, b.h + h + 0.25, cz - ad / 2, cz + ad / 2, 'solid', { mantle: true, name: 'glassAtrium', surface: 'glass' });
+  }
+
+  function addSkyGarden(b) {
+    const w = b.x1 - b.x0, d = b.z1 - b.z0;
+    const cx = (b.x0 + b.x1) / 2, cz = (b.z0 + b.z1) / 2;
+    const gw = Math.min(w * 0.52, 12), gd = Math.min(d * 0.52, 12);
+    /* 木质观景栈道 + 白色几何花池 + 观赏树 */
+    batcher.box(gw, 0.16, gd, cx, b.h + 0.08, cz, woodDeckMat);
+    batcher.box(gw * 0.55, 0.62, gd * 0.55, cx, b.h + 0.38, cz, whiteMat);
+    batcher.box(gw * 0.48, 0.68, gd * 0.48, cx, b.h + 0.42, cz, grassMat);
+    for (const [ox, oz] of [[-gw * 0.18, -gd * 0.18], [gw * 0.18, gd * 0.18]]) {
+      batcher.cyl(0.18, 0.24, 2.2, 7, cx + ox, b.h + 1.5, cz + oz, woodDeckMat);
+      batcher.box(1.9, 1.6, 1.9, cx + ox, b.h + 3.0, cz + oz, leafMat);
+    }
+    /* 白色镂空遮阳钢棚 */
+    for (let k = -2; k <= 2; k++) {
+      batcher.box(gw * 0.78, 0.14, 0.22, cx, b.h + 3.6, cz + k * (gd * 0.14), whitePanelMat);
+    }
+    addCollider(cx - gw * 0.28, cx + gw * 0.28, b.h, b.h + 0.78, cz - gd * 0.28, cz + gd * 0.28, 'solid', { mantle: true, name: 'skyGarden', surface: 'grass' });
+  }
+
+  function addSolarArray(b) {
+    const w = b.x1 - b.x0, d = b.z1 - b.z0;
+    const cx = (b.x0 + b.x1) / 2, cz = (b.z0 + b.z1) / 2;
+    const rows = w > 22 ? 3 : 2;
+    for (let r = 0; r < rows; r++) {
+      const rz = cz + (r - (rows - 1) / 2) * 3.4;
+      const rw = Math.min(w - 5, 10.5);
+      batcher.box(rw, 0.12, 1.7, cx, b.h + 0.72, rz, solarMat);
+      batcher.box(rw - 0.4, 0.68, 0.2, cx, b.h + 0.34, rz, darkTrimMat);
+      addCollider(cx - rw / 2, cx + rw / 2, b.h, b.h + 0.8, rz - 0.85, rz + 0.85, 'solid', { mantle: true, name: 'solarPanel', surface: 'glass' });
+    }
+  }
+
+  function buildUltraWorldExpansion() {
+    const ultraStats = {
+      boostPads: 0, slideGantries: 0, updrafts: 0, dualWallruns: 0,
+      balanceBeams: 0, towerCranes: 0, expressZips: 0,
+      glassAtriums: 0, skyGardens: 0, solarArrays: 0, neonTrim: 0,
+    };
+
+    /* 1) 教学区出口增强：起步加速带 + 滑铲门架 + 气流井 */
+    addBoostPad(20, 14.0, 0, 1, 0, 5.5, 2.6);
+    ultraStats.boostPads++;
+    addSlideGantry(62, 14.0, 0, true, 5.2);
+    ultraStats.slideGantries++;
+
+    /* 2) 全城屋顶特技地形与建筑建模多样化 */
+    for (let idx = 0; idx < buildingBoxes.length; idx++) {
+      const b = buildingBoxes[idx];
+      const w = b.x1 - b.x0, d = b.z1 - b.z0;
+      const cx = (b.x0 + b.x1) / 2, cz = (b.z0 + b.z1) / 2;
+      const h1 = hash2(Math.round(b.x0) + 701, Math.round(b.z0) + 709);
+      const h2 = hash2(Math.round(b.x0) + 823, Math.round(b.z0) + 827);
+
+      /* 高层摩天楼赛博霓虹轮廓灯带 */
+      if (b.h >= 24 && ultraStats.neonTrim < 65 && h1 < 0.48) {
+        const nm = h2 < 0.5 ? neonCyanMat : neonRedMat;
+        batcher.box(w + 0.16, 0.24, 0.24, cx, b.h - 0.35, b.z0, nm);
+        batcher.box(w + 0.16, 0.24, 0.24, cx, b.h - 0.35, b.z1, nm);
+        batcher.box(0.24, 0.24, d + 0.16, b.x0, b.h - 0.35, cz, nm);
+        batcher.box(0.24, 0.24, d + 0.16, b.x1, b.h - 0.35, cz, nm);
+        ultraStats.neonTrim++;
+      }
+
+      if (w < 14 || d < 14) continue;
+
+      /* 双面连锁蹬墙走廊（Dual-Wall Chain Corridors） */
+      if (ultraStats.dualWallruns < 20 && w >= 20 && d >= 18 && h1 > 0.78) {
+        const len = Math.min(w - 5, 16);
+        const halfGap = 3.1;
+        addWallrunX({
+          x0: cx - len / 2, x1: cx + len * 0.1, faceZ: cz - halfGap, thickness: 0.45,
+          y0: b.h, y1: b.h + 4.4, normalZ: 1, direction: 1,
+          zoneZ0: cz - halfGap - 0.4, zoneZ1: cz - halfGap + 2.4,
+        });
+        addWallrunX({
+          x0: cx - len * 0.1, x1: cx + len / 2, faceZ: cz + halfGap, thickness: 0.45,
+          y0: b.h, y1: b.h + 4.4, normalZ: -1, direction: 1,
+          zoneZ0: cz + halfGap - 2.4, zoneZ1: cz + halfGap + 0.4,
+        });
+        addBoostPad(cx - len / 2 - 2.2, b.h, cz, 1, 0, 4.2, 2.2);
+        ultraStats.dualWallruns++;
+        ultraStats.boostPads++;
+        continue;
+      }
+
+      /* 屋顶建模多样性：玻璃穹顶 / 空中花园 / 太阳能光伏阵列 */
+      if (h2 < 0.16 && ultraStats.glassAtriums < 46 && w >= 16 && d >= 16) {
+        addGlassAtrium(b);
+        ultraStats.glassAtriums++;
+      } else if (h2 >= 0.16 && h2 < 0.30 && ultraStats.skyGardens < 34 && b.h < 28 && w >= 16 && d >= 16) {
+        addSkyGarden(b);
+        ultraStats.skyGardens++;
+      } else if (h2 >= 0.30 && h2 < 0.45 && ultraStats.solarArrays < 42 && w >= 16 && d >= 15) {
+        addSolarArray(b);
+        ultraStats.solarArrays++;
+      }
+
+      /* 动能加速带 */
+      if (ultraStats.boostPads < 48 && h1 > 0.45 && h1 < 0.62) {
+        const alongX = w >= d;
+        addBoostPad(cx, b.h, cz, alongX ? 1 : 0, alongX ? 0 : 1, 5.8, 2.4);
+        ultraStats.boostPads++;
+      }
+
+      /* 滑铲钻洞门架 */
+      if (ultraStats.slideGantries < 38 && h1 >= 0.25 && h1 <= 0.40) {
+        addSlideGantry(cx, b.h, cz, w >= d, Math.min(5.6, Math.min(w, d) * 0.4));
+        ultraStats.slideGantries++;
+      }
+
+      /* 涡轮上升气流井 */
+      if (ultraStats.updrafts < 28 && h1 >= 0.62 && h1 <= 0.74) {
+        addUpdraftVent(cx + w * 0.22, b.h, cz - d * 0.22, 24, 50);
+        ultraStats.updrafts++;
+      }
+    }
+
+    /* 3) 高空平衡工字钢梁（跨楼连接） */
+    for (let i = 0; i < cellList.length && ultraStats.balanceBeams < 30; i++) {
+      const c = cellList[i];
+      const nb = cellMap.get(`${c.i + 1},${c.j}`) || cellMap.get(`${c.i},${c.j + 1}`);
+      if (!nb) continue;
+      if (Math.abs(c.main.h - nb.main.h) > 2.2) continue;
+      if (hash2(c.i * 19 + 5, c.j * 23 + 7) > 0.36) continue;
+      const dx = nb.cx - c.cx, dz = nb.cz - c.cz;
+      const a0 = roofAnchor(c.main, dx, dz, c.main.h);
+      const a1 = roofAnchor(nb.main, -dx, -dz, nb.main.h);
+      if (a0 && a1 && addBalanceBeam(a0.x, a0.ground, a0.z, a1.x, a1.ground, a1.z)) {
+        ultraStats.balanceBeams++;
+      }
+    }
+
+    /* 4) 8 座巨型可跑酷建筑塔吊（Tower Cranes） */
+    const craneSpots = [
+      [-64, 18, -42, 30, 26, 1, 0],
+      [88, 24, 62, 34, 28, 0, -1],
+      [142, 32, -56, 36, 30, -1, 0],
+      [-118, 16, 48, 28, 26, 1, 0],
+      [26, 22, -134, 34, 28, 0, 1],
+      [-152, 12, -112, 30, 26, 1, 0],
+      [176, 28, 86, 32, 28, -1, 0],
+      [-28, 18, 128, 28, 26, 0, -1],
+    ];
+    for (const [x, y, z, mh, bl, dx, dz] of craneSpots) {
+      const gy = world.rayDown(x, z, 120, 140);
+      const base = gy !== null ? gy : y;
+      addTowerCrane(x, base, z, mh, bl, dx, dz);
+      ultraStats.towerCranes++;
+    }
+
+    /* 5) 跨区超长空中飞索（Express Sky-Ziplines） */
+    const tallCells = cellList.filter((c) => c.main.h >= 24).sort((a, b) => b.main.h - a.main.h);
+    for (let i = 0; i < tallCells.length && ultraStats.expressZips < 18; i++) {
+      const hi = tallCells[i];
+      for (let j = 0; j < cellList.length; j++) {
+        const lo = cellList[j];
+        const dist = Math.hypot(hi.cx - lo.cx, hi.cz - lo.cz);
+        const drop = hi.main.h - lo.main.h;
+        if (dist < 46 || dist > 98 || drop < 10 || drop > 48) continue;
+        const from = [hi.cx, hi.main.h + 1.5, hi.cz];
+        const to = [lo.cx, lo.main.h + 2.0, lo.cz];
+        if (addZipEntry(from, to, 0.94)) {
+          ultraStats.expressZips++;
+          break;
+        }
+      }
+    }
+
+    /* 6) 3 大全新立体跑酷地标 */
+    /* 地标 A：天空跑酷竞技场（Skyline Parkour Arena）[-52, 26, -98] */
+    {
+      const ax = -52, ay = 26, az = -98;
+      addBoxMesh(ax - 18, ax + 18, 0, ay, az - 16, az + 16, [whiteMat, whiteMat, roofMat, roofMat, whiteMat, whiteMat], { extra: { name: 'skyArena', mantle: true, surface: 'concrete' } });
+      /* 霓虹边线 + 入口加速带 + 滑铲门架 + 双面墙跑 + 气流井 + 二层观景台 + 弹射板 */
+      batcher.box(36.4, 0.3, 0.3, ax, ay + 0.15, az - 16, neonCyanMat);
+      batcher.box(36.4, 0.3, 0.3, ax, ay + 0.15, az + 16, neonCyanMat);
+      addBoostPad(ax - 13, ay, az, 1, 0, 6.0, 2.8);
+      addSlideGantry(ax - 5, ay, az, true, 5.6);
+      addWallrunX({ x0: ax + 1, x1: ax + 12, faceZ: az - 3.6, thickness: 0.5, y0: ay, y1: ay + 4.8, normalZ: 1, direction: 1, zoneZ0: az - 4.0, zoneZ1: az - 1.2 });
+      addWallrunX({ x0: ax + 4, x1: ax + 15, faceZ: az + 3.6, thickness: 0.5, y0: ay, y1: ay + 4.8, normalZ: -1, direction: 1, zoneZ0: az + 1.2, zoneZ1: az + 4.0 });
+      addUpdraftVent(ax + 12, ay, az - 10, 26, 52);
+      /* 竞技场二层悬空跑道 */
+      addBoxMesh(ax - 12, ax + 12, ay + 8.5, ay + 9.4, az - 13, az - 7, [runnerMatPlain, runnerMatPlain, roofMat, darkTrimMat, runnerMatPlain, runnerMatPlain], { extra: { name: 'arenaDeck', mantle: true, surface: 'metal' } });
+      addSpringboard(ax - 10, ax - 7.5, ay + 9.4, ay + 9.75, az - 11.2, az - 8.8, [16.5, 13.0, 4.0]);
+      addClimbEntry(ax - 14, az - 10, ay, ay + 9.4, ax - 11, az - 10, ax - 15, az - 10);
+    }
+
+    /* 地标 B：双子玻璃塔连廊（Twin Glass Skybridge）[118, 44, -92] */
+    {
+      const tx = 118, ty = 44, tz = -92;
+      addBoxMesh(tx - 16, tx - 4, 0, ty, tz - 8, tz + 8, [glassDarkMat, glassDarkMat, roofMat, roofMat, glassDarkMat, glassDarkMat], { extra: { name: 'twinWest', mantle: true, surface: 'glass' } });
+      addBoxMesh(tx + 4, tx + 16, 0, ty + 6, tz - 8, tz + 8, [glassDarkMat, glassDarkMat, roofMat, roofMat, glassDarkMat, glassDarkMat], { extra: { name: 'twinEast', mantle: true, surface: 'glass' } });
+      /* 双层玻璃连廊 + 平衡梁 + 攀爬管 + 顶部霓虹框 */
+      addBoxMesh(tx - 4, tx + 4, ty - 0.6, ty, tz - 2.6, tz + 2.6, [glassMat, glassMat, whiteMat, darkTrimMat, glassMat, glassMat], { extra: { name: 'twinBridge', mantle: true, surface: 'glass' } });
+      addClimbEntry(tx + 3.6, tz + 4, ty, ty + 6, tx + 5.5, tz + 4, tx + 2.0, tz + 4);
+      addBoostPad(tx - 10, ty, tz, 1, 0, 5.5, 2.4);
+      addUpdraftVent(tx + 10, ty + 6, tz, 22, 48);
+      batcher.box(12.3, 0.32, 0.32, tx - 10, ty + 0.16, tz - 8, neonCyanMat);
+      batcher.box(12.3, 0.32, 0.32, tx + 10, ty + 6.16, tz + 8, neonRedMat);
+    }
+
+    /* 地标 C：海湾集装箱跑酷栈桥（Harbor Crane Circuit）[-136, 12, 118] */
+    {
+      const hx = -136, hy = 4, hz = 118;
+      /* 阶梯集装箱跑酷金字塔 */
+      addBoxMesh(hx - 9, hx + 9, hy, hy + 4.0, hz - 7, hz + 7, orangeMat, { extra: { name: 'harborBase', mantle: true, surface: 'metal' } });
+      addBoxMesh(hx - 6, hx + 6, hy + 4.0, hy + 7.6, hz - 5, hz + 5, blueCrateMat, { extra: { name: 'harborMid', mantle: true, surface: 'metal' } });
+      addBoxMesh(hx - 3.5, hx + 3.5, hy + 7.6, hy + 10.6, hz - 3.5, hz + 3.5, runnerMatPlain, { extra: { name: 'harborTop', mantle: true, surface: 'metal' } });
+      addSpringboard(hx - 1.2, hx + 1.2, hy + 10.6, hy + 10.95, hz - 1.2, hz + 1.2, [15.5, 14.8, -8.0]);
+      addBoostPad(hx - 7.5, hy + 4.0, hz, 1, 0, 4.5, 2.2);
+      addUpdraftVent(hx + 12, hy, hz - 6, 20, 46);
+    }
+
+    return ultraStats;
+  }
+
+  const ultraWorldStats = buildUltraWorldExpansion();
+
   /* 合批落盘 */
   batcher.flush(true);
 
@@ -3536,6 +3895,7 @@ export async function buildWorld(scene, progress = () => {}) {
     pallets: clutterStats.pallets,
     reels: clutterStats.reels,
     animatedBoards: world.boards ? world.boards.length : 0,
+    ...ultraWorldStats,
   };
 
   progress(1);

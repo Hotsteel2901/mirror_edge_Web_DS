@@ -26,6 +26,9 @@ export const LANDMARKS = [
   { id: 'plaza',  name: '中央公园广场',   desc: '开阔低空连跳区',         pos: [52, 18.0, -152], yaw: 0.2 },
   { id: 'bridge', name: '高架主干道',     desc: '高速长直线冲刺段',       pos: [94, 24.5, 0],    yaw: -Math.PI / 2 },
   { id: 'tower',  name: '东区摩天楼群',   desc: '高密度滑索与蹬墙区',     pos: [150, 62.0, -148], yaw: 2.2 },
+  { id: 'arena',  name: '天空跑酷竞技场', desc: '双面墙跑/滑铲/气流井综合场', pos: [-52, 27.6, -98], yaw: 0 },
+  { id: 'twins',  name: '双子玻璃塔连廊', desc: '双层空中走廊与交叉飞索', pos: [118, 45.6, -92], yaw: -1.57 },
+  { id: 'cranes', name: '海湾集装箱栈桥', desc: '阶梯货柜塔与弹射起飞台', pos: [-136, 15.2, 118], yaw: 1.2 },
 ];
 
 export const EMOTES = [
