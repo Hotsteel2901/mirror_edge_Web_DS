@@ -435,6 +435,98 @@
     body.touch-mode #alert-banner{top:82px;font-size:12px}
     body.touch-mode #trial{top:52px;padding:6px 14px}
   }
+
+  /* ==================== ULTRA EDITION 视觉 / HUD / 社交 / 设置样式 ==================== */
+  #focus-tint{position:fixed;inset:0;pointer-events:none;z-index:4;opacity:0;transition:opacity .12s;
+    background:radial-gradient(ellipse at center, rgba(40,180,255,0) 42%, rgba(25,130,220,.45) 100%);
+    box-shadow:inset 0 0 80px rgba(90,215,255,.35)}
+  #compass-bar{position:fixed;top:62px;left:50%;transform:translateX(-50%);z-index:11;pointer-events:none;
+    display:flex;align-items:center;gap:10px;background:rgba(10,14,22,.64);border:1px solid rgba(255,255,255,.14);
+    border-radius:999px;padding:4px 16px;backdrop-filter:blur(8px)}
+  #compass-track{display:flex;gap:14px;font-size:11.5px;letter-spacing:2px;color:var(--dim)}
+  #compass-track .center{color:#fff;font-weight:700;text-shadow:0 0 10px var(--cyan)}
+  #compass-deg{font-size:11px;color:var(--cyan);font-variant-numeric:tabular-nums;border-left:1px solid rgba(255,255,255,.16);padding-left:10px}
+  #radar-wrap{position:fixed;left:22px;top:20px;z-index:11;pointer-events:none;display:flex;flex-direction:column;align-items:center;gap:4px}
+  #radar-canvas{border-radius:50%;box-shadow:0 8px 26px rgba(0,0,0,.45)}
+  #fps-hud{display:none;font-size:10.5px;letter-spacing:1px;color:var(--green);background:rgba(8,12,18,.72);
+    border:1px solid rgba(125,255,176,.24);padding:2px 8px;border-radius:6px;font-variant-numeric:tabular-nums}
+  .focusbar{margin-top:4px;width:180px;height:4px;border-radius:4px;background:rgba(255,255,255,.14);overflow:hidden}
+  #focus-fill{height:100%;width:100%;background:linear-gradient(90deg,#5ad7ff,#b18cff);box-shadow:0 0 8px var(--cyan);transition:width .08s}
+  #dash-chip{display:inline-block;margin-top:3px;font-size:11px;letter-spacing:1.2px;color:var(--dim);
+    background:rgba(10,14,22,.66);border:1px solid rgba(255,255,255,.14);padding:3px 9px;border-radius:999px;width:fit-content}
+  #dash-chip.ready{color:#a8f0ff;border-color:rgba(90,215,255,.45);box-shadow:0 0 12px rgba(90,215,255,.22)}
+  #flow-rank{display:inline-flex;align-items:center;justify-content:center;min-width:44px;height:30px;padding:0 10px;
+    border:2px solid #9aa8b8;border-radius:8px;font-size:18px;font-weight:900;letter-spacing:2px;margin-bottom:4px;
+    background:rgba(10,14,22,.72);text-shadow:0 0 12px currentColor}
+  #trick-feed{display:flex;flex-direction:column;gap:3px;align-items:flex-end;margin-bottom:6px;pointer-events:none}
+  .trick-item{font-size:11.5px;letter-spacing:1px;background:rgba(10,14,22,.65);border-right:2px solid var(--cyan);
+    padding:3px 8px;border-radius:4px;color:#dff6ff;display:flex;gap:8px}
+  .trick-item b{color:var(--gold)}
+  #music-label{display:flex;align-items:center;gap:8px}
+  #music-viz{display:inline-block;vertical-align:middle}
+  #mode-banner{position:fixed;left:50%;top:96px;transform:translateX(-50%);z-index:12;display:none;pointer-events:none;
+    font-size:12.5px;letter-spacing:2px;color:#fff;background:rgba(14,20,32,.84);border:1px solid rgba(255,140,60,.5);
+    padding:6px 18px;border-radius:999px;backdrop-filter:blur(8px);white-space:nowrap}
+  #mode-banner.show{display:block}
+  #race-banner{position:fixed;left:50%;top:138px;transform:translateX(-50%);z-index:42;display:none;align-items:center;gap:10px;
+    background:rgba(10,16,28,.92);border:1px solid var(--cyan);border-radius:12px;padding:9px 14px;
+    box-shadow:0 12px 34px rgba(0,0,0,.6);backdrop-filter:blur(10px);pointer-events:auto}
+  #race-banner.show{display:flex}
+  #race-banner-text{font-size:13px;color:#e6f7ff;letter-spacing:1px}
+  #emote-wheel{position:fixed;left:50%;top:50%;transform:translate(-50%,-50%);z-index:45;display:none;
+    grid-template-columns:repeat(3,88px);gap:10px;padding:16px;background:rgba(10,15,24,.92);
+    border:1px solid rgba(90,215,255,.4);border-radius:16px;backdrop-filter:blur(12px);box-shadow:0 20px 60px rgba(0,0,0,.7);pointer-events:auto}
+  #emote-wheel.show{display:grid}
+  .emote-btn{display:flex;flex-direction:column;align-items:center;gap:4px;padding:10px 6px;border-radius:12px;
+    background:rgba(255,255,255,.05);border:1px solid rgba(255,255,255,.14);color:#fff;cursor:pointer;transition:transform .1s,background .12s}
+  .emote-btn:hover{transform:scale(1.06);background:rgba(90,215,255,.18);border-color:var(--cyan)}
+  .emote-btn span{font-size:24px}
+  .emote-btn small{font-size:11px;color:var(--dim)}
+  #quick-chat-row{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:7px}
+  .qchat-pill{pointer-events:auto;cursor:pointer;background:rgba(16,24,38,.88);border:1px solid rgba(90,215,255,.32);
+    color:#d8f2ff;font-size:12px;padding:4px 10px;border-radius:999px;transition:background .12s}
+  .qchat-pill:hover{background:rgba(90,215,255,.25)}
+  .track{cursor:pointer;transition:background .12s}
+  .track:hover{background:rgba(255,255,255,.08);color:#fff}
+  .room-pills{display:flex;flex-wrap:wrap;gap:7px;margin-top:6px}
+  .room-pill{cursor:pointer;background:rgba(255,255,255,.05);border:1px solid rgba(255,255,255,.16);color:var(--dim);
+    padding:6px 11px;border-radius:8px;font-size:12px;transition:all .12s}
+  .room-pill.active,.room-pill:hover{background:rgba(90,215,255,.16);border-color:var(--cyan);color:#fff}
+  .sp-row{display:flex;justify-content:space-between;align-items:center;gap:10px;padding:8px 11px;margin-top:6px;
+    border-radius:9px;background:rgba(255,255,255,.03);border:1px solid rgba(255,255,255,.08)}
+  .sp-row small{display:block;font-size:11px;color:var(--dim);margin-top:2px}
+  .sp-acts{display:flex;gap:6px}
+  .social-empty{font-size:12.5px;color:var(--dim);line-height:1.6;padding:10px;border-radius:9px;background:rgba(255,255,255,.025)}
+  .lm-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:8px;margin-top:6px}
+  .lm-card{text-align:left;cursor:pointer;background:rgba(255,255,255,.035);border:1px solid rgba(255,255,255,.12);
+    border-radius:10px;padding:9px 11px;color:#fff;transition:all .12s}
+  .lm-card:hover{background:rgba(90,215,255,.14);border-color:var(--cyan);transform:translateY(-1px)}
+  .lm-card b{display:block;font-size:13px}
+  .lm-card small{display:block;font-size:11px;color:var(--dim);margin-top:3px}
+  .stabs{display:flex;flex-wrap:wrap;gap:6px;margin:8px 0 12px}
+  .stab-btn{cursor:pointer;background:rgba(255,255,255,.05);border:1px solid rgba(255,255,255,.16);color:var(--dim);
+    padding:7px 14px;border-radius:8px;font-size:12.5px;font-weight:600;letter-spacing:1px}
+  .stab-btn.active{background:rgba(255,58,42,.24);border-color:var(--red-glow);color:#fff}
+  .stab-pane{display:none}
+  .stab-pane.active{display:block}
+  #save-io-area{width:100%;height:78px;background:#0b1018;color:#cfe8f5;border:1px solid rgba(255,255,255,.2);
+    border-radius:8px;padding:8px 10px;font-size:11.5px;font-family:monospace;resize:vertical;margin-top:6px}
+  /* 触屏扩展按钮 + 自定义缩放/透明度 + 左手镜像模式 */
+  #touch-ui{--touch-scale:1;--touch-opacity:0.88}
+  #touch-actions,#touch-joy-base,#btn-touch-sprint{opacity:var(--touch-opacity)}
+  #touch-actions{transform:scale(var(--touch-scale));transform-origin:bottom right}
+  #btn-touch-dash{right:156px;bottom:104px;width:48px;height:48px;border-color:rgba(90,215,255,.6)}
+  #btn-touch-focus{right:76px;bottom:142px;width:48px;height:48px;border-color:rgba(177,140,255,.65)}
+  #btn-touch-emote{right:14px;bottom:164px;width:42px;height:42px}
+  #btn-touch-dash b,#btn-touch-focus b,#btn-touch-emote b{font-size:12px}
+  body.touch-lefthand #touch-joy-zone{left:auto;right:0}
+  body.touch-lefthand #touch-actions{right:auto;left:max(14px,env(safe-area-inset-left,0px));transform-origin:bottom left}
+  body.touch-lefthand #btn-touch-sprint{left:auto;right:calc(max(16px,env(safe-area-inset-right,0px)) + 28px)}
+  body.touch-mode #radar-wrap{display:none !important}
+  body.touch-mode #compass-bar{top:calc(max(8px,env(safe-area-inset-top,0px)) + 42px);padding:2px 12px}
+  body.touch-mode .focusbar{width:136px}
+  @media (max-width:640px){body.touch-mode #compass-bar{display:none !important}}
+
 </style>
 <link rel="modulepreload" href="./vendor/three.module.js">
 <link rel="modulepreload" href="./vendor/addons/postprocessing/EffectComposer.js">
@@ -454,6 +546,7 @@ setTimeout(function () {
 
 <div id="vignette" class="layer"></div>
 <div id="damage" class="layer"></div>
+<div id="focus-tint" class="layer"></div>
 <canvas id="fx-canvas" class="layer"></canvas>
 
 <div id="crosshair"></div>
@@ -461,6 +554,21 @@ setTimeout(function () {
 <div id="marker2"><span>◆</span></div>
 <div id="flow-pop"></div>
 
+<div id="radar-wrap">
+  <canvas id="radar-canvas" width="116" height="116"></canvas>
+  <div id="fps-hud">60 FPS</div>
+</div>
+<div id="compass-bar">
+  <div id="compass-track"><span>W</span><span>NW</span><span class="center">N</span><span>NE</span><span>E</span></div>
+  <span id="compass-deg">000°</span>
+</div>
+<div id="mode-banner"></div>
+<div id="race-banner">
+  <span id="race-banner-text">🏁 联机竞速邀请</span>
+  <button type="button" id="btn-race-accept" class="btn small">接受挑战</button>
+  <button type="button" id="btn-race-decline" class="btn ghost small">忽略</button>
+</div>
+<div id="emote-wheel"></div>
 <div id="hud-top" class="hud">
   <div id="checkpoint-label">COINS <b id="coin-count">0</b>/<span id="coin-total">0</span></div>
   <div id="credit-label">¢ <b id="credit-count">0</b></div>
@@ -487,6 +595,7 @@ setTimeout(function () {
 <div id="netfeed"></div>
 <div id="chat-log"></div>
 <div id="chat-wrap">
+  <div id="quick-chat-row"></div>
   <form id="chat-form" class="chat-box" autocomplete="off">
     <input id="chat-input" type="text" maxlength="120" enterkeyhint="send" placeholder="输入消息…">
     <button type="submit" id="btn-chat-send" class="btn small">发送</button>
@@ -494,7 +603,7 @@ setTimeout(function () {
   </form>
 </div>
 <div id="runner-marker"><span class="dot"></span><em>RUNNER</em></div>
-<div id="music-label">♪ <span id="music-track">BGM OFF</span></div>
+<div id="music-label">♪ <span id="music-track">BGM OFF</span><canvas id="music-viz" width="48" height="14"></canvas></div>
 <div id="net-label">◉ <span id="net-status">离线</span> <span id="net-count"></span></div>
 
 <div id="portrait-tip">
@@ -515,13 +624,18 @@ setTimeout(function () {
     <button type="button" class="tbtn" id="btn-touch-use"><b>互动</b><small>滑索/攀爬</small></button>
     <button type="button" class="tbtn" id="btn-touch-melee"><b>缴械</b><small>近战反击</small></button>
     <button type="button" class="tbtn" id="btn-touch-turn"><b>180°</b><small>急转</small></button>
+    <button type="button" class="tbtn" id="btn-touch-dash"><b>瞬步</b><small>爆发</small></button>
+    <button type="button" class="tbtn" id="btn-touch-focus"><b>焦点</b><small>慢动作</small></button>
+    <button type="button" class="tbtn" id="btn-touch-emote"><b>😀</b></button>
   </div>
   <div id="touch-quickbar">
     <button type="button" class="qbtn" id="btn-qb-mission"><i id="qb-mission-dot"></i>任务</button>
     <button type="button" class="qbtn" id="btn-qb-shop">技能</button>
     <button type="button" class="qbtn" id="btn-qb-trial">计时</button>
     <button type="button" class="qbtn" id="btn-qb-records">记录</button>
+    <button type="button" class="qbtn" id="btn-qb-social">社交</button>
     <button type="button" class="qbtn" id="btn-qb-chat">聊天</button>
+    <button type="button" class="qbtn" id="btn-qb-settings">⚙</button>
     <button type="button" class="qbtn pause-btn" id="btn-qb-pause" aria-label="暂停">⏸</button>
   </div>
 </div>
@@ -530,11 +644,15 @@ setTimeout(function () {
   <div id="speed-box">0<small> m/s</small></div>
   <div class="health"><div id="health-fill"></div></div>
   <div class="stamina"><div id="stamina-fill"></div></div>
+  <div class="focusbar" id="focus-wrap"><div id="focus-fill"></div></div>
+  <div id="dash-chip" class="ready">💨 瞬步就绪 [X]</div>
   <div id="state-label">RUNNER</div>
-  <div id="hint-line">WASD 移动 · SHIFT 冲刺 · SPACE 跳跃 / 蹬墙跳 · C 滑铲<br>T 计时挑战 · ENTER 聊天 · G 幽灵 · O 记录</div>
+  <div id="hint-line">WASD 移动 · SPACE 跳/翻越 · C 滑铲/完美翻滚 · X 瞬步 · V 焦点慢动作<br>F 缴械 · B 表情 · Z 战术信标 · U 社交/传送 · , 高级设置 · T 计时挑战</div>
 </div>
 
 <div id="flow-box" class="hud">
+  <div id="trick-feed"></div>
+  <div id="flow-rank">D</div>
   <div id="flow-combo">×1</div>
   <div id="flow-num">0</div>
   <div class="flowbar"><i id="flow-fill"></i></div>
@@ -542,7 +660,7 @@ setTimeout(function () {
 
 <div id="menu" class="overlay">
   <div class="card">
-    <div class="tag">THREE.JS · 动态光影 · 追捕 · 城市委托 · 中继联机</div>
+    <div class="tag">ULTRA EDITION · 6套光照 · 12首动态BGM · 焦点慢动作 · 联机竞速 · 手柄/触屏</div>
     <h1>MIRROR<span class="edge">'S EDGE</span></h1>
     <div class="subtitle">镜 之 边 缘 · 开 放 世 界 跑 酷</div>
     <div class="divider"></div>
@@ -556,7 +674,9 @@ setTimeout(function () {
           <div><kbd>SPACE</kbd><b>跳跃 / 蹬墙跳 / 翻越</b></div>
           <div><kbd>C</kbd>/<kbd>CTRL</kbd><b>滑铲 / 蹲下</b></div>
           <div><kbd>E</kbd><b>滑索 / 攀爬管道</b></div>
-          <div><kbd>F</kbd><b>近战 / 缴械</b></div>
+          <div><kbd>X</kbd><b>瞬步爆发</b> · <kbd>V</kbd><b>焦点慢动作</b></div>
+          <div><kbd>F</kbd><b>近战缴械</b> · <kbd>B</kbd><b>表情</b> · <kbd>Z</kbd><b>信标</b></div>
+          <div><kbd>U</kbd><b>社交/传送</b> · <kbd>,</kbd><b>高级设置</b></div>
           <div><kbd>T</kbd><b>计时挑战（含幽灵）</b></div>
           <div><kbd>G</kbd><b>幽灵</b> · <kbd>R</kbd><b>返回安全点</b></div>
           <div><kbd>J</kbd><b>任务板</b> · <kbd>K</kbd><b>技能</b></div>
@@ -591,10 +711,17 @@ setTimeout(function () {
         <div class="settings-row"><label>视野</label><input id="set-fov" type="range" min="66" max="98" step="1" value="80"></div>
         <div class="settings-row"><label>画质</label><select id="set-quality"><option value="high">极高 · 泛光+阴影</option><option value="medium">高 · 泛光</option><option value="low">流畅 · 无后期</option></select></div>
         <div class="settings-row"><label>环境光遮蔽</label><select id="set-rt"><option value="off">关</option><option value="low">低开销 · AO</option><option value="high">高 · AO + 体积光</option></select></div>
+        <div class="settings-row"><label>玩法模式</label><select id="set-gamemode">
+          <option value="freerun">自由跑酷 · 开放世界</option>
+          <option value="pursuit">极速猎杀 · 警报生存</option>
+          <option value="flowrush">极速连击 · 90秒挑战</option>
+        </select></div>
         <div class="settings-row"><label>时段光照</label><select id="set-time">
           <option value="morning">清晨 · 长影</option>
           <option value="noon">正午 · 高光</option>
           <option value="golden">黄昏 · 暖阳</option>
+          <option value="sunset">绯红 · 日落</option>
+          <option value="cybernight">赛博 · 霓虹夜</option>
           <option value="overcast">阴天 · 柔光</option>
         </select></div>
         <div class="settings-row"><label>触屏操控</label><select id="set-touch">
@@ -608,8 +735,11 @@ setTimeout(function () {
         <div class="settings-row"><label>BGM 音量</label><input id="set-music-volume" type="range" min="0" max="1" step="0.05" value="0.42"></div>
       </div>
     </div>
-    <div style="text-align:center;margin-top:12px">
-      <button id="btn-start" class="btn">点击开始</button>
+    <div style="text-align:center;margin-top:12px;display:flex;flex-wrap:wrap;justify-content:center;gap:10px;align-items:center">
+      <button id="btn-start" class="btn" style="margin-top:0">点击开始</button>
+      <button type="button" id="btn-open-settings-menu" class="btn ghost small">⚙ 高级设置中心</button>
+    </div>
+    <div style="text-align:center">
       <div id="menu-best" style="margin-top:9px;font-size:12px;color:#66748a;letter-spacing:1px">红色 = 跑者视觉 · 支持触屏与键鼠 · 追捕中可近战缴械触发反应时间</div>
     </div>
 
@@ -632,6 +762,8 @@ setTimeout(function () {
       <button type="button" id="btn-pause-music" class="btn ghost small">♪ 音乐开关</button>
       <button type="button" id="btn-pause-next" class="btn ghost small">⏭ 下一曲</button>
       <button type="button" id="btn-pause-fs" class="btn ghost small">⛶ 全屏显示</button>
+      <button type="button" id="btn-open-social-pause" class="btn ghost small">🌐 社交与地标传送</button>
+      <button type="button" id="btn-open-settings-pause" class="btn ghost small">⚙ 高级设置</button>
     </div>
   </div>
 </div>
@@ -720,6 +852,104 @@ setTimeout(function () {
     <div class="section-title">外观 · SKINS</div>
     <div id="skin-list" class="skin-grid"></div>
     <button id="btn-shop-close" class="btn ghost" style="display:block;margin:18px auto 0">关闭（K）</button>
+  </div>
+</div>
+
+<!-- ==================== 社交中心 & 地标传送 ==================== -->
+<div id="social-modal" class="overlay hidden">
+  <div class="card">
+    <button class="panel-close" id="btn-social-x" title="关闭">×</button>
+    <div class="tag">SOCIAL HUB · 社交与快速传送</div>
+    <h1 style="font-size:30px">联机大厅 · 名片 · 地标</h1>
+    <div class="divider"></div>
+    <div class="grid2">
+      <div>
+        <div class="section-title" style="margin-top:0">公共联机频道 · CHANNELS</div>
+        <div id="social-rooms" class="room-pills"></div>
+        <div style="display:flex;gap:8px;margin-top:10px;flex-wrap:wrap">
+          <button type="button" id="btn-copy-invite" class="btn ghost small">📋 复制邀请链接</button>
+          <button type="button" id="btn-start-mp-race" class="btn small">🏁 发起全房竞速</button>
+        </div>
+        <div class="section-title">同房在线跑者 · RUNNERS</div>
+        <div id="social-players"></div>
+      </div>
+      <div>
+        <div class="section-title" style="margin-top:0">跑者名片 · PROFILE CARD（获赞 👍 <b id="social-kudos" style="color:var(--gold)">0</b>）</div>
+        <div class="settings-row"><label>自定义称号</label><input id="social-title-input" type="text" maxlength="12" placeholder="如：屋顶魅影"></div>
+        <div class="settings-row"><label>跑者签名</label><input id="social-bio-input" type="text" maxlength="60" placeholder="写下你的跑酷宣言…"></div>
+        <button type="button" id="btn-social-save" class="btn ghost small" style="margin-top:4px">保存名片</button>
+        <div class="section-title">6 大标志性地标 · FAST TRAVEL</div>
+        <div id="landmark-list" class="lm-grid"></div>
+      </div>
+    </div>
+    <button id="btn-social-close" class="btn ghost" style="display:block;margin:16px auto 0">关闭（U）</button>
+  </div>
+</div>
+
+<!-- ==================== 分类式高级设置中心 ==================== -->
+<div id="settings-modal" class="overlay hidden">
+  <div class="card">
+    <button class="panel-close" id="btn-settings-x" title="关闭">×</button>
+    <div class="tag">ULTRA SETTINGS · 全面自定义</div>
+    <h1 style="font-size:30px">高级设置中心</h1>
+    <div class="stabs">
+      <button type="button" class="stab-btn active" data-tab="visual">🎨 画面与视觉</button>
+      <button type="button" class="stab-btn" data-tab="control">🎮 操控与手机</button>
+      <button type="button" class="stab-btn" data-tab="audio">🎵 音乐与音效</button>
+      <button type="button" class="stab-btn" data-tab="system">💾 存档与系统</button>
+    </div>
+    <div class="stab-pane active" data-pane="visual">
+      <div class="settings-row"><label>色彩滤镜风格</label><select id="uset-color">
+        <option value="classic">原版纯白高对比</option>
+        <option value="cinema">电影胶片质感</option>
+        <option value="cyber">赛博霓虹高饱和</option>
+        <option value="warm">暖阳胶片</option>
+      </select></div>
+      <div class="settings-row"><label>实时昼夜流转（自动切换时段）</label><input id="uset-daycycle" type="checkbox"></div>
+      <div class="settings-row"><label>极速风线特效</label><input id="uset-speedlines" type="checkbox" checked></div>
+      <div class="settings-row"><label>镜头步频晃动强度（调低可防晕动）</label><input id="uset-headbob" type="range" min="0" max="1.4" step="0.1" value="1"></div>
+      <div class="settings-row"><label>冲刺动态视野（FOV）幅度</label><input id="uset-dynfov" type="range" min="0" max="1.5" step="0.1" value="1"></div>
+      <div class="settings-row"><label>顶部方位指南针</label><input id="uset-compass" type="checkbox" checked></div>
+      <div class="settings-row"><label>战术小雷达（守卫/队友/光门）</label><input id="uset-radar" type="checkbox" checked></div>
+      <div class="settings-row"><label>实时 FPS / 延迟遥测</label><input id="uset-fps" type="checkbox"></div>
+    </div>
+    <div class="stab-pane" data-pane="control">
+      <div class="settings-row"><label>反转视角 Y 轴</label><input id="uset-inverty" type="checkbox"></div>
+      <div class="settings-row"><label>切换式冲刺（按一下 Shift 保持冲刺）</label><input id="uset-sprinttoggle" type="checkbox"></div>
+      <div class="settings-row"><label>震动触觉反馈（手机 / 手柄）</label><input id="uset-haptics" type="checkbox" checked></div>
+      <div class="settings-row"><label>触屏按钮缩放</label><input id="uset-touchscale" type="range" min="0.75" max="1.35" step="0.05" value="1"></div>
+      <div class="settings-row"><label>触屏控件透明度</label><input id="uset-touchopacity" type="range" min="0.35" max="1" step="0.05" value="0.88"></div>
+      <div class="settings-row"><label>左手镜像触屏布局</label><input id="uset-lefthand" type="checkbox"></div>
+      <div class="settings-row"><label>手机陀螺仪辅助瞄准</label><input id="uset-gyro" type="checkbox"></div>
+      <div class="settings-row"><label>陀螺仪灵敏度</label><input id="uset-gyrosens" type="range" min="0.3" max="2.2" step="0.1" value="1"></div>
+      <div style="margin-top:8px"><button type="button" id="btn-gyro-perm" class="btn ghost small">📱 授权/测试陀螺仪</button></div>
+    </div>
+    <div class="stab-pane" data-pane="audio">
+      <div class="settings-row"><label>全局主音量</label><input id="uset-mastervol" type="range" min="0" max="1.2" step="0.05" value="1"></div>
+      <div class="settings-row"><label>高空环境风声强度</label><input id="uset-windvol" type="range" min="0" max="1.5" step="0.1" value="1"></div>
+      <div class="settings-row"><label>焦点慢动作低通沉浸滤镜</label><input id="uset-focusfilter" type="checkbox" checked></div>
+      <div class="settings-row"><label>追捕/探索情景自动切歌</label><input id="uset-automood" type="checkbox" checked></div>
+      <div class="settings-row"><label>BGM 实时频谱可视化</label><input id="uset-musicviz" type="checkbox" checked></div>
+      <div style="display:flex;gap:8px;margin-top:10px;flex-wrap:wrap">
+        <button type="button" id="btn-music-lock" class="btn ghost small">🔁 情景自动切歌</button>
+        <button type="button" id="btn-test-sfx" class="btn ghost small">🔊 试听完美翻滚音效</button>
+      </div>
+    </div>
+    <div class="stab-pane" data-pane="system">
+      <div style="font-size:12px;color:var(--dim);line-height:1.55">导出当前档案（信用点、技能、外观、成就、计时纪录、设置）为 JSON 代码，可在其他设备一键导入。</div>
+      <textarea id="save-io-area" placeholder="点击「导出存档」生成 JSON，或粘贴已有 JSON 后点击「导入存档」…"></textarea>
+      <div style="display:flex;gap:8px;margin-top:8px;flex-wrap:wrap">
+        <button type="button" id="btn-export-save" class="btn small">📤 导出并复制存档</button>
+        <button type="button" id="btn-import-save" class="btn ghost small">📥 导入存档</button>
+        <button type="button" id="btn-reset-settings" class="btn ghost small">↻ 重置所有设置</button>
+      </div>
+      <div id="reset-confirm-row" style="display:none;gap:8px;margin-top:10px;align-items:center">
+        <span style="font-size:12px;color:#ff8f7a">确认恢复全部设置为默认值？</span>
+        <button type="button" id="btn-reset-confirm" class="btn small">确认重置</button>
+        <button type="button" id="btn-reset-cancel" class="btn ghost small">取消</button>
+      </div>
+    </div>
+    <button id="btn-settings-close" class="btn ghost" style="display:block;margin:16px auto 0">保存并关闭（,）</button>
   </div>
 </div>
 

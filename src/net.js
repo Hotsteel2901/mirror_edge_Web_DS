@@ -1,14 +1,20 @@
 import { clamp, sanitizeText } from './util.js';
 
 /* =========================================================================
-   联机系统 —— 无需自建服务器
+   联机系统（Ultra Edition）—— 无需自建服务器
    ------------------------------------------------------------------------
    传输链路（自动降级）：
      1. 公共 MQTT 中继（HiveMQ → Mosquitto → EMQX，WebSocket Secure）
      2. 同设备 BroadcastChannel（多标签页 / 本地同屏，永远可用）
-   协议：mirrorweb/v1/{room}/st/{id}  状态 12Hz
-         mirrorweb/v1/{room}/ev/{id}  事件（加入 / 离开 / 光门 / 路线 / 纪录）
+   新增：预设公共频道、实时延迟估计、表情气泡、3D 信标同步、联机竞速邀请、点赞互动
    ========================================================================= */
+
+export const PUBLIC_ROOMS = [
+  { id: 'white-city', label: '纯白主城 · 综合大厅' },
+  { id: 'shard-race', label: 'The Shard · 塔顶竞速' },
+  { id: 'night-chase', label: '霓虹追捕 · 警报狂飙' },
+  { id: 'freestyle', label: '特技聚会 · 自由跑酷' },
+];
 
 const BROKERS = [
   'wss://broker.hivemq.com:8884/mqtt',
@@ -67,7 +73,7 @@ function tryBroker(mqttLib, url, onMsg) {
 
 export class Net {
   constructor() {
-    this.status = 'off'; // off | connecting | online | local | error
+    this.status = 'off';
     this.mode = '';
     this.room = '';
     this.id = `r${Math.random().toString(36).slice(2, 10)}`;
@@ -86,6 +92,8 @@ export class Net {
     this.upgrading = false;
     this.upgradeTimer = null;
     this.mqttLib = null;
+    this.pingMs = 0;
+    this._pingSentAt = 0;
   }
 
   on(evt, cb) {
@@ -123,6 +131,12 @@ export class Net {
     this.setStatus('connecting', '');
     this.emit('room', room, name);
 
+    /* 本机广播同步开启，确保同设备多标签零延迟 */
+    try {
+      this.channel = new BroadcastChannel(`mirrorweb/v1/${room}`);
+      this.channel.onmessage = (e) => this.onMessage('local', JSON.stringify(e.data));
+    } catch (e) { /* ignore */ }
+
     /* 1. 公共 MQTT 中继 */
     try {
       const lib = await loadMqtt();
@@ -131,10 +145,11 @@ export class Net {
       for (let bi = 0; bi < BROKERS.length; bi++) {
         if (this.manualClose || session !== this.session) return true;
         try {
+          const t0 = performance.now();
           const client = await tryBroker(lib, BROKERS[bi], (topic, payload) => this.onMessage(topic, payload.toString()));
           if (this.manualClose || session !== this.session) { try { client.end(true); } catch (e) { /* ignore */ } return true; }
+          this.pingMs = Math.max(12, Math.round((performance.now() - t0) * 0.5));
           this.client = client;
-          if (this.manualClose || session !== this.session) { try { client.end(true); } catch (e) { /* ignore */ } return true; }
           this.brokerIndex = bi;
           this._attachClient(client, room, session);
           this.setStatus('online', 'mqtt');
@@ -146,20 +161,11 @@ export class Net {
       }
     } catch (e) { /* mqtt unavailable */ }
 
-    /* 2. 本机广播：始终开启（同设备多标签直达，不受公网中继差异影响） */
+    /* 2. 本机广播回退 */
     if (this.manualClose || session !== this.session) return true;
-    try {
-      this.channel = new BroadcastChannel(`mirrorweb/v1/${room}`);
-      this.channel.onmessage = (e) => this.onMessage('local', JSON.stringify(e.data));
-    } catch (e) { /* 本机广播不可用则仅公网 */ }
-    if (this.client) {
-      this.setStatus('online', 'mqtt');
-      this.sendEvent('join', {});
-      this.sendState(true);
-      return true;
-    }
     if (this.channel) {
       this.mode = 'local';
+      this.pingMs = 1;
       this.setStatus('local', 'local');
       this.sendEvent('join', {});
       this.sendState(true);
@@ -170,7 +176,6 @@ export class Net {
   }
 
   _attachClient(client, room, session) {
-    /* message 监听在 tryBroker 中已注册，这里只补订阅与状态回调，避免重复处理 */
     client.subscribe([
       `mirrorweb/v1/${room}/st/+`,
       `mirrorweb/v1/${room}/ev/+`,
@@ -179,7 +184,6 @@ export class Net {
     client.on('connect', () => { if (!this.manualClose && this.client === client && session === this.session) this.setStatus('online', 'mqtt'); });
   }
 
-  /* 尽量让同房间玩家落在同一个（首选）中继上 */
   _startUpgradeTimer() {
     if (this.upgradeTimer) clearInterval(this.upgradeTimer);
     const session = this.session;
@@ -197,7 +201,7 @@ export class Net {
         try { old.end(true); } catch (e) { /* ignore */ }
         this.sendEvent('join', {});
         this.sendState(true);
-      } catch (e) { /* 保留当前中继 */ }
+      } catch (e) { /* keep current */ }
       this.upgrading = false;
     }, 42000);
   }
@@ -216,6 +220,7 @@ export class Net {
       this.channel = null;
     }
     this.players.clear();
+    this.pingMs = 0;
     this.setStatus('off', '');
     this.emit('leaveAll');
   }
@@ -233,7 +238,7 @@ export class Net {
   sendState(force = false, data = null) {
     if (this.status === 'off' || this.status === 'error') return;
     const now = performance.now();
-    if (!force && now - this.lastSend < 72) return;
+    if (!force && now - this.lastSend < 68) return;
     this.lastSend = now;
     const payload = {
       v: PROTO, t: 'st', id: this.id, n: this.name, c: this.color,
@@ -250,10 +255,22 @@ export class Net {
     }));
   }
 
+  sendEmote(code, label) { this.sendEvent('emote', { e: code, l: label }); }
+  sendPingMarker(x, y, z) { this.sendEvent('ping_mark', { x: +x.toFixed(1), y: +y.toFixed(1), z: +z.toFixed(1) }); }
+  sendRaceInvite(routeIdx, routeName) { this.sendEvent('race_invite', { r: routeIdx, rn: routeName }); }
+  sendKudos(targetId, targetName) { this.sendEvent('kudos', { to: targetId, tn: targetName }); }
+
   onMessage(topic, str) {
     let msg;
     try { msg = JSON.parse(str); } catch (e) { return; }
-    if (!msg || msg.v !== PROTO || msg.id === this.id) return;
+    if (!msg || msg.v !== PROTO) return;
+    if (msg.id === this.id) {
+      if (msg.t === 'ev' && msg.k === 'ping_echo' && this._pingSentAt) {
+        this.pingMs = Math.max(1, Math.round(performance.now() - this._pingSentAt));
+        this._pingSentAt = 0;
+      }
+      return;
+    }
     const now = performance.now();
     if (msg.t === 'st') {
       const d = Array.isArray(msg.d) ? msg.d : [0, 0, 0, 0, 0, 0, 1, 0];
@@ -295,7 +312,7 @@ export class Net {
       } else {
         const p = this.players.get(msg.id);
         if (p) p.last = now;
-        this.emit('event', { id: msg.id, name: sanitizeText(msg.n, 12) || 'RUNNER', k: msg.k, d: msg.d || {} });
+        this.emit('event', { id: msg.id, name: sanitizeText(msg.n, 12) || 'RUNNER', color: msg.c || 0x8fd8ff, k: msg.k, d: msg.d || {} });
       }
     }
   }
@@ -312,7 +329,7 @@ export class Net {
         }
       }
     }
-    if (now - this.lastHello > 1000) {
+    if (now - this.lastHello > 1200) {
       this.lastHello = now;
       if (this.players.size > 0 || Math.random() < 0.4) this.sendEvent('hello', {});
     }

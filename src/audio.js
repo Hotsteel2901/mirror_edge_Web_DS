@@ -1,10 +1,11 @@
-import { clamp, rand, settings } from './util.js';
+import { clamp, rand, settings, haptic } from './util.js';
 
 /* =========================================================================
-   音频引擎（全部 WebAudio 实时合成，零外部素材）
-   - 与 BGM 完全分离的独立母线
-   - 支持持续循环音（风 / 滑铲 / 蹬墙 / 滑索）
-   - 材质化脚步（混凝土 / 金属 / 玻璃 / 草地 / 木 / 布面）
+   音频引擎（Ultra Edition · 全 WebAudio 实时合成 + 动态低通 + 频谱分析）
+   - 与 BGM 独立母线，受主音量与 SFX 音量双控
+   - 慢动作/焦点模式自动丝滑低通滤波
+   - 材质化脚步 + 进阶跑酷动作音效（瞬步 / 滑铲跳 / 完美翻滚 / 焦点）
+   - 社交/联机提示音（表情 / 点赞 / 信标 / 竞速倒计时）+ 低血量心跳
    ========================================================================= */
 
 const SURFACES = {
@@ -27,10 +28,14 @@ class AudioEngine {
   constructor() {
     this.ctx = null;
     this.master = null;
+    this.sfxFilter = null;
+    this.analyser = null;
     this.noiseBuf = null;
     this.volume = settings.volume;
+    this.masterVol = settings.masterVolume !== undefined ? settings.masterVolume : 1.0;
     this.loops = new Map();
     this.muted = false;
+    this._hbTimer = 0;
   }
 
   ensure() {
@@ -47,10 +52,23 @@ class AudioEngine {
       comp.ratio.value = 7;
       comp.attack.value = 0.004;
       comp.release.value = 0.16;
+
+      this.sfxFilter = this.ctx.createBiquadFilter();
+      this.sfxFilter.type = 'lowpass';
+      this.sfxFilter.frequency.value = 20000;
+      this.sfxFilter.Q.value = 0.7;
+
       this.master = this.ctx.createGain();
-      this.master.gain.value = this.volume;
-      this.master.connect(comp);
-      comp.connect(this.ctx.destination);
+      this.master.gain.value = this._effectiveGain();
+
+      this.analyser = this.ctx.createAnalyser();
+      this.analyser.fftSize = 64;
+      this.analyser.smoothingTimeConstant = 0.78;
+
+      this.master.connect(this.sfxFilter);
+      this.sfxFilter.connect(comp);
+      comp.connect(this.analyser);
+      this.analyser.connect(this.ctx.destination);
 
       const len = Math.floor(this.ctx.sampleRate * 2.5);
       this.noiseBuf = this.ctx.createBuffer(1, len, this.ctx.sampleRate);
@@ -67,13 +85,27 @@ class AudioEngine {
     return this.ctx;
   }
 
+  _effectiveGain() {
+    return this.muted ? 0 : clamp(this.volume * this.masterVol, 0, 1.5);
+  }
+
   setVolume(v) {
     this.volume = v;
-    if (this.master && this.ctx) this.master.gain.setTargetAtTime(this.muted ? 0 : v, this.ctx.currentTime, 0.06);
+    if (this.master && this.ctx) this.master.gain.setTargetAtTime(this._effectiveGain(), this.ctx.currentTime, 0.05);
+  }
+  setMasterVolume(v) {
+    this.masterVol = v;
+    if (this.master && this.ctx) this.master.gain.setTargetAtTime(this._effectiveGain(), this.ctx.currentTime, 0.05);
   }
   setMuted(m) {
     this.muted = m;
-    if (this.master && this.ctx) this.master.gain.setTargetAtTime(m ? 0 : this.volume, this.ctx.currentTime, 0.06);
+    if (this.master && this.ctx) this.master.gain.setTargetAtTime(this._effectiveGain(), this.ctx.currentTime, 0.05);
+  }
+
+  setFocusFilter(active) {
+    if (!this.sfxFilter || !this.ctx) return;
+    const freq = (active && settings.focusFilter !== false) ? 950 : 20000;
+    this.sfxFilter.frequency.setTargetAtTime(freq, this.ctx.currentTime, 0.08);
   }
 
   /* ---------------- 循环音 ---------------- */
@@ -146,21 +178,23 @@ class AudioEngine {
 
   updateWind(speed, airborne) {
     if (!this.ctx) return;
-    const g = 0.012 + clamp(speed / 11.6, 0, 1) * 0.055 + (airborne ? 0.024 : 0);
-    this._setLoop('wind', { gain: g, freq: 400 + speed * 46 }, 0.1);
+    const wv = settings.windVolume !== undefined ? settings.windVolume : 1.0;
+    const g = (0.012 + clamp(speed / 11.6, 0, 1.3) * 0.058 + (airborne ? 0.026 : 0)) * wv;
+    this._setLoop('wind', { gain: g, freq: 380 + speed * 50 }, 0.1);
+  }
+
+  updateHeartbeat(dt, hp) {
+    if (!this.ctx || hp >= 36 || hp <= 0) { this._hbTimer = 0; return; }
+    this._hbTimer -= dt;
+    if (this._hbTimer <= 0) {
+      const urg = clamp((36 - hp) / 36, 0.1, 1);
+      this._hbTimer = 0.85 - urg * 0.35;
+      this.tone({ f0: 66, f1: 38, type: 'sine', dur: 0.11, gain: 0.055 * urg });
+      setTimeout(() => this.tone({ f0: 58, f1: 34, type: 'sine', dur: 0.14, gain: 0.042 * urg }), 145);
+    }
   }
 
   /* ---------------- 基础发声 ---------------- */
-  _env(when, peak, attack, hold, release, dest) {
-    const g = this.ctx.createGain();
-    g.gain.setValueAtTime(0.0001, when);
-    g.gain.linearRampToValueAtTime(peak, when + attack);
-    g.gain.setValueAtTime(peak, when + attack + hold);
-    g.gain.exponentialRampToValueAtTime(0.0001, when + attack + hold + release);
-    g.connect(dest || this.master);
-    return g;
-  }
-
   noise(opts = {}) {
     if (!this.ctx) return;
     const {
@@ -214,7 +248,7 @@ class AudioEngine {
   footstep(surface = 'concrete', speed = 5, foot = 0) {
     const s = SURFACES[surface] || SURFACES.concrete;
     const hard = speed > 8.2;
-    const pan = foot ? 0.1 : -0.1;
+    const pan = foot ? 0.12 : -0.12;
     this.noise({
       dur: hard ? 0.05 : 0.085, gain: (hard ? 0.13 : 0.062) * s.gain,
       type: 'lowpass', freq: s.freq * rand(0.9, 1.15), q: s.q, pan,
@@ -227,12 +261,40 @@ class AudioEngine {
     this.noise({ dur: 0.14, gain: 0.09, type: 'bandpass', freq: 640, freqEnd: 1900, q: 1.1 });
     this.tone({ f0: 210, f1: 340, type: 'triangle', dur: 0.1, gain: 0.035 });
   }
+  slideHop() {
+    this.noise({ dur: 0.18, gain: 0.12, type: 'bandpass', freq: 900, freqEnd: 2800, q: 1.3 });
+    this.tone({ f0: 320, f1: 680, type: 'triangle', dur: 0.14, gain: 0.065 });
+    haptic(12);
+  }
+  dash() {
+    this.tone({ f0: 180, f1: 48, type: 'sine', dur: 0.22, gain: 0.16 });
+    this.noise({ dur: 0.26, gain: 0.16, type: 'bandpass', freq: 1800, freqEnd: 420, q: 0.9 });
+    this.tone({ f0: 540, f1: 1120, type: 'triangle', dur: 0.14, gain: 0.05 });
+    haptic([12, 24, 14]);
+  }
+  focusIn() {
+    this.tone({ f0: 620, f1: 140, type: 'sine', dur: 0.34, gain: 0.11 });
+    this.tone({ f0: 930, f1: 210, type: 'triangle', dur: 0.28, gain: 0.045 });
+    this.noise({ dur: 0.3, gain: 0.08, type: 'lowpass', freq: 1800, freqEnd: 220, q: 1.1 });
+    haptic(14);
+  }
+  focusOut() {
+    this.tone({ f0: 180, f1: 640, type: 'sine', dur: 0.24, gain: 0.08 });
+    this.noise({ dur: 0.2, gain: 0.06, type: 'bandpass', freq: 400, freqEnd: 2200, q: 1.0 });
+  }
+  perfectRoll() {
+    this.roll();
+    this.tone({ f0: 523, f1: 784, type: 'triangle', dur: 0.16, gain: 0.07 });
+    setTimeout(() => this.tone({ f0: 1046, type: 'sine', dur: 0.18, gain: 0.055 }), 65);
+    haptic([10, 20, 18]);
+  }
   land(impact, surface = 'concrete') {
     const v = clamp(impact / 18, 0, 1.2);
     const s = SURFACES[surface] || SURFACES.concrete;
     this.tone({ f0: 120, f1: 40, type: 'sine', dur: 0.15, gain: 0.1 + v * 0.3 });
     this.noise({ dur: 0.12 + v * 0.12, gain: (0.1 + v * 0.28) * s.gain, type: 'lowpass', freq: s.freq * (0.7 + v * 0.5), q: s.q });
     if (s.ring && impact > 6) this.tone({ f0: s.ring, f1: s.ring * 0.8, type: 'triangle', dur: 0.12, gain: 0.03 });
+    if (impact > 9) haptic(Math.min(35, Math.round(impact * 1.6)));
   }
   roll() {
     this.noise({ dur: 0.32, gain: 0.11, type: 'bandpass', freq: 380, freqEnd: 950, q: 0.8 });
@@ -248,11 +310,13 @@ class AudioEngine {
   walljump() {
     this.noise({ dur: 0.2, gain: 0.13, type: 'bandpass', freq: 720, freqEnd: 2300, q: 1.0 });
     this.tone({ f0: 190, f1: 330, type: 'triangle', dur: 0.16, gain: 0.09 });
+    haptic(10);
   }
   spring() {
     this.tone({ f0: 120, f1: 680, type: 'sine', dur: 0.34, gain: 0.15 });
     this.tone({ f0: 240, f1: 1360, type: 'triangle', dur: 0.26, gain: 0.05 });
     this.noise({ dur: 0.2, gain: 0.07, type: 'bandpass', freq: 900, freqEnd: 2600, q: 1.1 });
+    haptic([15, 25, 20]);
   }
   climbStep() {
     this.tone({ f0: 190, f1: 120, type: 'triangle', dur: 0.055, gain: 0.05 });
@@ -267,6 +331,9 @@ class AudioEngine {
     this.tone({ f0: f, f1: f * 1.6, type: 'triangle', dur: 0.13, gain: 0.08 });
     this.tone({ f0: f * 2, f1: f * 3, type: 'sine', dur: 0.1, gain: 0.03 });
   }
+  comboRankUp() {
+    [587, 880, 1175].forEach((f, i) => setTimeout(() => this.tone({ f0: f, type: 'triangle', dur: 0.18, gain: 0.055 }), i * 55));
+  }
   routeDone() {
     [523, 659, 784, 1046, 1318].forEach((f, i) => setTimeout(() => this.tone({ f0: f, type: 'triangle', dur: 0.24, gain: 0.08 }), i * 82));
   }
@@ -277,18 +344,36 @@ class AudioEngine {
   trialFinish() {
     [659, 880, 1318, 1760].forEach((f, i) => setTimeout(() => this.tone({ f0: f, type: 'triangle', dur: 0.28, gain: 0.08 }), i * 95));
   }
+  raceCountdown(n = 3) {
+    this.tone({ f0: n <= 1 ? 660 : 520, type: 'sine', dur: 0.14, gain: 0.085 });
+  }
+  raceGo() {
+    this.tone({ f0: 1046, f1: 1318, type: 'triangle', dur: 0.26, gain: 0.1 });
+  }
   ach() {
     this.tone({ f0: 523, type: 'sine', dur: 0.12, gain: 0.06 });
     setTimeout(() => this.tone({ f0: 784, type: 'sine', dur: 0.2, gain: 0.06 }), 108);
   }
+  emote() {
+    this.tone({ f0: 784, f1: 1175, type: 'sine', dur: 0.11, gain: 0.05 });
+  }
+  kudos() {
+    [784, 988, 1318].forEach((f, i) => setTimeout(() => this.tone({ f0: f, type: 'sine', dur: 0.14, gain: 0.055 }), i * 55));
+  }
+  pingMarker() {
+    this.tone({ f0: 1180, f1: 1560, type: 'sine', dur: 0.09, gain: 0.06 });
+    setTimeout(() => this.tone({ f0: 1560, type: 'triangle', dur: 0.12, gain: 0.04 }), 65);
+  }
   hurt() {
     this.tone({ f0: 150, f1: 46, type: 'sawtooth', dur: 0.45, gain: 0.13 });
     this.noise({ dur: 0.36, gain: 0.18, type: 'lowpass', freq: 900, q: 0.5 });
+    haptic([25, 30, 35]);
   }
   die() {
     this.tone({ f0: 330, f1: 40, type: 'sawtooth', dur: 0.9, gain: 0.15 });
     this.noise({ dur: 0.75, gain: 0.2, type: 'lowpass', freq: 1300, freqEnd: 160, q: 0.6 });
     this.tone({ f0: 70, f1: 34, type: 'sine', dur: 1.0, gain: 0.12 });
+    haptic([40, 40, 60]);
   }
   netJoin() {
     this.tone({ f0: 660, f1: 990, type: 'sine', dur: 0.14, gain: 0.05 });
@@ -308,6 +393,7 @@ class AudioEngine {
   kick() {
     this.tone({ f0: 130, f1: 44, type: 'sine', dur: 0.18, gain: 0.16 });
     this.noise({ dur: 0.1, gain: 0.11, type: 'lowpass', freq: 950, q: 0.8 });
+    haptic([15, 25, 25]);
   }
   fleshHit() {
     this.tone({ f0: 190, f1: 58, type: 'triangle', dur: 0.14, gain: 0.13 });

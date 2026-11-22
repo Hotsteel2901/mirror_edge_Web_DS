@@ -13,6 +13,7 @@ import { createPlayer } from './player.js';
 import { CombatSystem } from './combat.js';
 import { MissionSystem } from './missions.js';
 import { TouchControls } from './touch.js';
+import { UltraSystem } from './ultra.js';
 import {
   profile, SKILLS, SKINS, skillLevel, skillCost, buySkill, buySkin, equipSkin,
   addXp, addCredits, rankName, levelProgress, dailyInfo, skinDef, saveProfile, skillEffect,
@@ -225,6 +226,7 @@ function gainFlow(base, label) {
   flow.timer = 4.5;
   showFlowPop(`+${pts} ${label} ×${flow.mult}`);
   if (flow.mult >= 2 && flow.chain % 3 === 0) audio.tone({ f0: 520 + flow.mult * 110, type: 'sine', dur: 0.06, gain: 0.03 });
+  if (typeof ultra !== 'undefined' && ultra) ultra.onFlowGain(pts, label, flow.score, flow.mult);
 }
 function bankFlow(quiet = false) {
   if (flow.score > 0) {
@@ -234,6 +236,7 @@ function bankFlow(quiet = false) {
     if (!quiet && flow.chain >= 4) showToast(`✦ FLOW 结算 · +${flow.score}`);
   }
   flow.score = 0; flow.chain = 0; flow.mult = 1; flow.timer = 0;
+  if (typeof ultra !== 'undefined' && ultra) ultra.onFlowReset();
 }
 
 /* ------------------------------------------------------- 事件提示 */
@@ -293,8 +296,9 @@ let lockGrace = 0;
 
 const _moveInput = { x: 0, y: 0, len: 0 };
 let touch = null;
-const sprintHeld = () => keys.has('ShiftLeft') || keys.has('ShiftRight') || (touch ? touch.isSprinting() : false);
-const crouchHeld = () => keys.has('KeyC') || keys.has('ControlLeft') || keys.has('ControlRight') || (touch ? touch.isCrouching() : false);
+let sprintToggleOn = false;
+const sprintHeld = () => keys.has('ShiftLeft') || keys.has('ShiftRight') || (settings.sprintToggle && sprintToggleOn) || (touch ? touch.isSprinting() : false) || (typeof ultra !== 'undefined' && ultra ? ultra.gpSprint : false);
+const crouchHeld = () => keys.has('KeyC') || keys.has('ControlLeft') || keys.has('ControlRight') || (touch ? touch.isCrouching() : false) || (typeof ultra !== 'undefined' && ultra ? ultra.gpCrouch : false);
 hooks.sprintHeld = sprintHeld;
 hooks.crouchHeld = crouchHeld;
 
@@ -316,6 +320,12 @@ function getMoveInput() {
     _moveInput.x = tm.x;
     _moveInput.y = tm.y;
     _moveInput.len = tm.len;
+    return _moveInput;
+  }
+  if (typeof ultra !== 'undefined' && ultra && ultra.gpMove && ultra.gpMove.len > 0) {
+    _moveInput.x = ultra.gpMove.x;
+    _moveInput.y = ultra.gpMove.y;
+    _moveInput.len = ultra.gpMove.len;
     return _moveInput;
   }
   _moveInput.x = 0; _moveInput.y = 0; _moveInput.len = 0;
@@ -341,12 +351,23 @@ touch = new TouchControls({
   onTurn180: () => {
     if (gameState === 'playing' && !paused && player) player.quickTurn();
   },
+  onDash: () => {
+    if (gameState === 'playing' && !paused && player) player.triggerDash();
+  },
+  onToggleFocus: () => {
+    if (gameState === 'playing' && !paused && typeof ultra !== 'undefined' && ultra) ultra.toggleFocus();
+  },
+  onToggleEmote: () => {
+    if (gameState === 'playing' && !paused && typeof ultra !== 'undefined' && ultra) ultra.toggleEmoteWheel();
+  },
   getSpeed: () => (P ? Math.hypot(P.vel.x, P.vel.z) : 0),
   onToggleMissions: () => { if (gameState === 'playing') toggleMissions(); },
   onToggleShop: () => { if (gameState === 'playing') toggleShop(); },
   onToggleTrial: () => { if (gameState === 'playing' && !paused) toggleTrial(); },
   onToggleRecords: () => { if (gameState === 'playing') toggleRecords(!recordsOpen); },
   onOpenChat: () => { if (gameState === 'playing' && !paused) openChat(); },
+  onToggleSocial: () => { if (gameState === 'playing' && typeof ultra !== 'undefined' && ultra) ultra.toggleSocial(); },
+  onToggleSettings: () => { if (typeof ultra !== 'undefined' && ultra) ultra.toggleSettings(); },
   onTogglePause: () => { if (gameState === 'playing') togglePause(); },
   onUserGesture: () => {
     if (audio.ctx && audio.ctx.state !== 'running') audio.ctx.resume().catch(() => {});
@@ -376,7 +397,39 @@ document.addEventListener('keydown', (e) => {
     player.quickTurn();
     e.preventDefault();
   }
-  if (e.code === 'KeyF' && gameState === 'playing' && !paused && !recordsOpen && !missionsOpen && !shopOpen) {
+  if ((e.code === 'ShiftLeft' || e.code === 'ShiftRight') && settings.sprintToggle && gameState === 'playing' && !paused) {
+    sprintToggleOn = !sprintToggleOn;
+  }
+  if ((e.code === 'KeyC' || e.code === 'ControlLeft') && gameState === 'playing' && !paused && player && P && !P.grounded) {
+    player.queuePerfectRoll();
+  }
+  if (e.code === 'KeyX' && gameState === 'playing' && !paused && !anyPanelOpen() && player) {
+    player.triggerDash();
+    e.preventDefault();
+  }
+  if (e.code === 'KeyV' && gameState === 'playing' && !paused && !anyPanelOpen() && typeof ultra !== 'undefined' && ultra) {
+    ultra.toggleFocus();
+    e.preventDefault();
+  }
+  if (e.code === 'KeyB' && gameState === 'playing' && !paused && !anyPanelOpen() && typeof ultra !== 'undefined' && ultra) {
+    ultra.toggleEmoteWheel();
+    e.preventDefault();
+  }
+  if (e.code === 'KeyZ' && gameState === 'playing' && !paused && !anyPanelOpen() && typeof ultra !== 'undefined' && ultra) {
+    ultra.placePingMarker();
+    e.preventDefault();
+  }
+  if (e.code === 'KeyU' && gameState === 'playing' && (!paused || (typeof ultra !== 'undefined' && ultra && ultra.socialOpen)) && typeof ultra !== 'undefined' && ultra) {
+    ultra.toggleSocial();
+    e.preventDefault();
+    return;
+  }
+  if (e.code === 'Comma' && typeof ultra !== 'undefined' && ultra) {
+    ultra.toggleSettings();
+    e.preventDefault();
+    return;
+  }
+  if (e.code === 'KeyF' && gameState === 'playing' && !paused && !anyPanelOpen()) {
     tryMelee();
     e.preventDefault();
   }
@@ -403,9 +456,12 @@ document.addEventListener('keydown', (e) => {
     showToast(settings.ghost ? '👻 幽灵显示：开' : '幽灵显示：关', 1400);
   }
   if (e.code === 'KeyO' && gameState === 'playing' && (!paused || recordsOpen)) { toggleRecords(!recordsOpen); e.preventDefault(); }
-  if (e.code === 'Escape' && (missionsOpen || shopOpen)) {
+  if (e.code === 'Escape' && (missionsOpen || shopOpen || (typeof ultra !== 'undefined' && ultra && (ultra.anyModalOpen() || ultra.emoteOpen)))) {
     if (missionsOpen) toggleMissions(false);
     if (shopOpen) toggleShop(false);
+    if (typeof ultra !== 'undefined' && ultra && ultra.socialOpen) ultra.toggleSocial(false);
+    if (typeof ultra !== 'undefined' && ultra && ultra.settingsOpen) ultra.toggleSettings(false);
+    if (typeof ultra !== 'undefined' && ultra && ultra.emoteOpen) ultra.toggleEmoteWheel(false);
     e.preventDefault();
     return;
   }
@@ -418,7 +474,7 @@ document.addEventListener('mousemove', (e) => {
   if (document.pointerLockElement !== dom.canvas || gameState !== 'playing' || paused) return;
   const s = 0.0021 * settings.sens;
   P.yaw -= e.movementX * s;
-  P.pitch -= e.movementY * s;
+  P.pitch -= e.movementY * s * (settings.invertY ? -1 : 1);
   P.pitch = clamp(P.pitch, -1.45, 1.45);
 });
 document.addEventListener('pointerlockchange', () => {
@@ -1303,6 +1359,7 @@ function resizeFx() {
 resizeFx();
 function updateSpeedFx(dt) {
   if (!fxCtx) return;
+  if (settings.speedLines === false) { fxCtx.clearRect(0, 0, fxW, fxH); return; }
   fxAcc += dt;
   if (fxAcc < 0.033) return;
   fxAcc = 0;
@@ -1366,7 +1423,7 @@ function updateCamera(dt) {
   CAMFX.amp = damp(CAMFX.amp, moveFade, 7, dt);
   P.bobTime += dt * (2.0 + (running ? hs : 0) * 1.45);   /* 仅手臂摆动沿用旧计时器 */
 
-  const amp = CAMFX.amp;
+  const amp = CAMFX.amp * (settings.headBob !== undefined ? settings.headBob : 1);
   const sprint01 = clamp(hs / PHYS.SPRINT_SPEED, 0, 1);
   const u = P.stepPhase;
   const ph = u * Math.PI * 2;           /* 每次落脚一个周期 */
@@ -1398,14 +1455,16 @@ function updateCamera(dt) {
   const airPitchK = (!P.grounded && (P.moveState === 'normal' || P.moveState === 'crouch')) ? 1 : 0;
   CAMFX.airPitch = damp(CAMFX.airPitch, clamp(P.vel.y * 0.003, -0.03, 0.03) * airPitchK, 4, dt);
 
+  const df = settings.dynFov !== undefined ? settings.dynFov : 1;
   let fovTarget = settings.fov;
-  if (sprintHeld() && hs > 7) fovTarget += 6;
-  if (P.moveState === 'wallrun') fovTarget += 7;
-  if (P.moveState === 'zipline') fovTarget += 4.5;
-  if (P.moveState === 'slide') fovTarget += 3.5;
-  if (P.moveState === 'crouch') fovTarget -= 3;
-  if (flow.timer > 0 && flow.mult >= 3) fovTarget += 2.5;
-  fovTarget += P.fovKick;
+  if (sprintHeld() && hs > 7) fovTarget += 6 * df;
+  if (P.moveState === 'wallrun') fovTarget += 7 * df;
+  if (P.moveState === 'zipline') fovTarget += 4.5 * df;
+  if (P.moveState === 'slide') fovTarget += 3.5 * df;
+  if (P.moveState === 'crouch') fovTarget -= 3 * df;
+  if (flow.timer > 0 && flow.mult >= 3) fovTarget += 2.5 * df;
+  if (typeof ultra !== 'undefined' && ultra && ultra.focusActive) fovTarget -= 5 * df;
+  fovTarget += P.fovKick * df;
   P.fovKick = damp(P.fovKick, 0, 5, dt);
   P.fov = damp(P.fov, fovTarget, 9, dt);
   if (Math.abs(camera.fov - P.fov) > 0.01) { camera.fov = P.fov; camera.updateProjectionMatrix(); }
@@ -1724,7 +1783,7 @@ function togglePause() {
   if (recordsOpen) { toggleRecords(false); return; }
   setPaused(!paused);
 }
-function anyPanelOpen() { return recordsOpen || missionsOpen || shopOpen; }
+function anyPanelOpen() { return recordsOpen || missionsOpen || shopOpen || !!(typeof ultra !== 'undefined' && ultra && ultra.anyModalOpen()); }
 function syncPanelPause() {
   if (gameState !== 'playing') return;
   if (anyPanelOpen()) {
@@ -2121,16 +2180,26 @@ music.onChange = (tr) => {
 };
 function renderTrackList() {
   dom.trackList.innerHTML = TRACK_CATALOG.map((t, i) => `
-    <div class="track ${i === music.trackIndex ? 'playing' : ''}" title="${t.mood} · ${t.bpm} BPM">
-      <span>${i + 1}. ${t.name}</span><span>${t.bpm}</span>
+    <div class="track ${i === music.trackIndex ? 'playing' : ''}" data-track="${i}" title="点击播放 · ${t.mood} · ${t.bpm} BPM">
+      <span>${i + 1}. ${t.name}</span><span>${t.mood} · ${t.bpm}</span>
     </div>`).join('');
+  dom.trackList.querySelectorAll('.track').forEach((el) => {
+    el.addEventListener('click', () => {
+      const idx = parseInt(el.dataset.track, 10);
+      audio.ensure();
+      music.playTrack(idx);
+      settings.musicOn = true;
+      saveSettings();
+      renderTrackList();
+    });
+  });
 }
 
 /* 质量 */
 function applyRT() {
   gfx.applyRT(settings.quality === 'low' ? 'off' : (settings.rt || 'low'));
 }
-const TIME_PRESETS = ['morning', 'noon', 'golden', 'overcast'];
+const TIME_PRESETS = ['morning', 'noon', 'golden', 'overcast', 'sunset', 'cybernight'];
 function applyTimePreset(id, rebake = true) {
   if (!world || !gfx) return;
   const p = gfx.setPreset(id);
@@ -2150,7 +2219,7 @@ function applyTimePreset(id, rebake = true) {
   settings.timeOfDay = id;
   if (dom.setTime) dom.setTime.value = id;
   saveSettings();
-  const names = { morning: '清晨', noon: '正午', golden: '黄昏', overcast: '阴天' };
+  const names = { morning: '清晨', noon: '正午', golden: '黄昏', overcast: '阴天', sunset: '绯红日落', cybernight: '赛博霓虹夜' };
   if (gameState === 'playing') showToast('☀ 光照 · ' + (names[id] || id), 1600);
 }
 function setQuality(q) {
@@ -2183,8 +2252,9 @@ function updateGame(dt) {
     world.physStats.rays = 0;
     world.physStats.raySteps = 0;
   }
-  /* 反应时间：成功缴械后短暂慢动作（镜之边缘标志性手感） */
-  const timeScale = combat && combat.slowmo > 0 ? 0.38 : 1;
+  /* 反应时间：缴械慢动作 或 Runner's Focus 主动子弹时间 */
+  const focusScale = typeof ultra !== 'undefined' && ultra ? ultra.getTimeScale() : 1;
+  const timeScale = combat && combat.slowmo > 0 ? 0.38 : focusScale;
   const simDt = dt * timeScale;
   if (meleeAnimT > 0) meleeAnimT -= dt;
   if (meleeCd > 0) meleeCd -= dt;
@@ -2229,6 +2299,7 @@ function updateGame(dt) {
   updateSpeedFx(dt);
   updateHUD(dt);
   audio.updateWind(hs, !P.grounded);
+  if (combat) audio.updateHeartbeat(dt, combat.hp);
   world.updateBursts(dt);
   world.updateAmbient(dt, performance.now() * 0.001);
   net.update(dt);
@@ -2294,6 +2365,7 @@ function loop(now) {
   }
   if (gameState !== 'menu') updateArms(dt, now * 0.001);
   music.update(dt);
+  if (typeof ultra !== 'undefined' && ultra) ultra.update(dt, gameState === 'playing' && !paused);
   const pulse = 0.5 + Math.sin(now * 0.004) * 0.12;
   for (const m of world.pulseMats) {
     if (m.emissiveIntensity === undefined) continue;
@@ -2306,6 +2378,7 @@ function loop(now) {
     damage: P ? clamp(P.damageFlash * 0.8 + P.trauma * 0.1, 0, 0.9) : 0,
     flash: 0,
     flow: flow.timer > 0 && flow.mult >= 3,
+    focus: typeof ultra !== 'undefined' && ultra ? ultra.focusBlend : 0,
   });
   render();
 }
@@ -2417,6 +2490,7 @@ scene.traverse((o) => {
   await nextFrame();
   setQuality(settings.quality);
   applyTimePreset(settings.timeOfDay || 'morning', true);
+  if (typeof ultra !== 'undefined' && ultra) ultra.applyAllSettings();
   renderTrackList();
   renderLeaderboard();
   setLoading(96, '准备就绪');
@@ -2430,12 +2504,57 @@ scene.traverse((o) => {
 
 boot();
 
+/* Ultra Edition 系统初始化 */
+const ultra = new UltraSystem({
+  getPlayer: () => P,
+  getWorld: () => world,
+  getScene: () => scene,
+  getCamera: () => camera,
+  getCombat: () => combat,
+  getGfx: () => gfx,
+  getRoutes: () => routes,
+  getNextGate: () => nextGatePos(),
+  getMissionTarget: () => (missions && missions.targetPos ? missions.targetPos : null),
+  applyTimePreset: (id) => applyTimePreset(id, true),
+  applyColorProfile: (p) => { if (gfx && gfx.setColorProfile) gfx.setColorProfile(p); },
+  applyTouchPrefs: () => { if (touch && touch.applyVisualPrefs) touch.applyVisualPrefs(); },
+  enableGyro: () => (touch && touch.enableGyro ? touch.enableGyro() : Promise.resolve(false)),
+  showToast: (t, ms) => showToast(t, ms),
+  pushFeed: (t, c) => pushFeed(t, c),
+  pushChat: (n, t, c) => pushChat(n, t, c),
+  sendQuickChat: (text) => {
+    if (!text) return;
+    pushChat(net.name || '我', text, net.color);
+    net.sendEvent('chat', { m: text });
+    closeChat();
+  },
+  teleport: (x, y, z, yaw) => { if (player) player.teleport(x, y, z, yaw); },
+  startRaceRoute: (rIdx) => {
+    const r = routes[rIdx] || routes[0];
+    if (!r) return;
+    if (r.gates && r.gates[0]) {
+      const g0 = r.gates[0];
+      player.teleport(g0.x - 4, g0.y + 1, g0.z, 0);
+    }
+    startTrial(r);
+  },
+  setPaused: (v) => setPaused(v),
+  onModalChange: () => syncPanelPause(),
+  onProfileImported: () => { applySkin(); renderShop(); renderRecords(); },
+  applyLook: (dyaw, dpitch) => { if (P) { P.yaw -= dyaw; P.pitch = clamp(P.pitch - dpitch, -1.45, 1.45); } },
+  onJump: () => { if (player) player.queueJump(); },
+  onMelee: () => tryMelee(),
+  onInteract: () => { if (player) player.queueInteract(); },
+  onDash: () => { if (player) player.triggerDash(); },
+  onPause: () => togglePause(),
+});
+
 /* 调试接口 */
 window.__MIRROR = {
   THREE,
   get physStats() { return world ? world.physStats : null; },
   get P() { return P; }, stats, flow, flowSave, routes, trial, net, music, audio, touch, scene, renderer, composer: gfx.composer, gfx,
-  get missions() { return missions; }, get combat() { return combat; }, profile,
+  get missions() { return missions; }, get combat() { return combat; }, profile, ultra,
   melee: () => tryMelee(),
   /* 测试 / 调试：以固定步长推进模拟，不受渲染帧率影响 */
   step: (n = 60, fixedDt = 1 / 60) => {

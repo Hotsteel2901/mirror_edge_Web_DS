@@ -759,6 +759,16 @@ export class Graphics {
         zenith: 0x8195a8, horizon: 0xd6e1e8, ground: 0xb2bec6,
         exposure: 1.06, fog: [0.0009, 1.4, 1.0], bloom: 0.18,
       },
+      sunset: {
+        dir: [0.88, 0.11, -0.32], sun: 0xff6e4a, sunI: 2.75, hemiI: 0.20,
+        zenith: 0x1b2654, horizon: 0xf47a5e, ground: 0x73454f,
+        exposure: 1.05, fog: [0.00068, 1.5, 0.96], bloom: 0.36,
+      },
+      cybernight: {
+        dir: [-0.35, 0.42, -0.72], sun: 0x6ecbff, sunI: 1.25, hemiI: 0.28,
+        zenith: 0x050918, horizon: 0x162b4d, ground: 0x0b1224,
+        exposure: 1.18, fog: [0.00088, 1.42, 0.98], bloom: 0.46,
+      },
     };
     const p = PRESETS[name];
     if (!p) return null;
@@ -778,6 +788,20 @@ export class Graphics {
     this.sunGlow.material.color.setHex(p.sun);
     this.renderer.shadowMap.needsUpdate = true;
     return p;
+  }
+
+  setColorProfile(profile = 'classic') {
+    const u = this.gradePass && this.gradePass.uniforms;
+    if (!u) return;
+    if (profile === 'cinema') {
+      u.uContrast.value = 1.16; u.uSat.value = 0.96; u.uGradeMix.value = 1.0; u.uVignette.value = 0.34;
+    } else if (profile === 'cyber') {
+      u.uContrast.value = 1.22; u.uSat.value = 1.24; u.uGradeMix.value = 1.0; u.uVignette.value = 0.30;
+    } else if (profile === 'warm') {
+      u.uContrast.value = 1.08; u.uSat.value = 1.15; u.uGradeMix.value = 0.85; u.uVignette.value = 0.24;
+    } else {
+      u.uContrast.value = 1.08; u.uSat.value = 1.08; u.uGradeMix.value = 0.72; u.uVignette.value = 0.22;
+    }
   }
 
   /* ---------------------------------------------------- 每帧 */
@@ -815,6 +839,10 @@ export class Graphics {
     u.uDamage.value = damp(u.uDamage.value, ctx && ctx.damage ? ctx.damage : 0, 6, dt);
     u.uFlash.value = damp(u.uFlash.value, ctx && ctx.flash ? ctx.flash : 0, 8, dt);
     u.uFlow.value = ctx && ctx.flow ? 1 : 0;
+    if (ctx && ctx.focus > 0.01) {
+      u.uChroma.value = Math.max(u.uChroma.value, 0.0032 * ctx.focus);
+      u.uVignette.value = Math.max(u.uVignette.value, 0.24 + 0.18 * ctx.focus);
+    }
 
     this.aoPass.uniforms.uProj.value.copy(camera.projectionMatrix);
     this.aoPass.uniforms.uFovTan.value = Math.tan((camera.fov * Math.PI) / 360);

@@ -1,5 +1,5 @@
 import { audio } from './audio.js';
-import { clamp, rand, midiHz, mulberry32, pick, damp } from './util.js';
+import { clamp, rand, midiHz, mulberry32, pick, damp, settings } from './util.js';
 
 /* =========================================================================
    全新 BGM 引擎 —— 镜之边缘风格
@@ -83,6 +83,24 @@ const TRACK_DEFS = [
     chords: [[0, 'min'], [3, 'maj'], [5, 'min7'], [4, 'maj'], [0, 'min'], [6, 'maj'], [5, 'min'], [3, 'maj']],
     sections: [[0, 8, 0.14, 'intro'], [8, 24, 0.62, 'build'], [24, 68, 1.0, 'drop'], [68, 84, 0.26, 'break'], [84, 132, 1.0, 'drop2'], [132, 144, 0.4, 'outro']],
     drums: 'twoStep', hats: 'rolling', bass: 'neuro', lead: 'anthem', extra: 'stabs', leadWave: 'sawtooth', swing: 0,
+  },
+  {
+    name: 'Neon Skyline', mood: 'NIGHT', bpm: 118, root: 36, scale: 'minor', seed: 1010,
+    chords: [[0, 'min'], [5, 'maj7'], [3, 'maj'], [6, 'maj'], [0, 'min'], [5, 'maj'], [4, 'min7'], [6, 'maj']],
+    sections: [[0, 8, 0.16, 'intro'], [8, 24, 0.56, 'build'], [24, 56, 0.92, 'drop'], [56, 72, 0.34, 'break'], [72, 104, 0.96, 'drop2'], [104, 112, 0.25, 'outro']],
+    drums: 'four', hats: '16th', bass: 'rolling', lead: 'pluckSeq', extra: 'stabs', leadWave: 'sawtooth', swing: 0,
+  },
+  {
+    name: 'Glass Pulse', mood: 'FLOW', bpm: 170, root: 38, scale: 'dorian', seed: 1111,
+    chords: [[0, 'min7'], [3, 'maj7'], [5, 'maj'], [4, 'min7'], [0, 'min'], [6, 'maj'], [3, 'maj'], [5, 'add9']],
+    sections: [[0, 8, 0.18, 'intro'], [8, 24, 0.62, 'build'], [24, 64, 1.0, 'drop'], [64, 80, 0.30, 'break'], [80, 120, 1.0, 'drop2'], [120, 128, 0.35, 'outro']],
+    drums: 'twoStep', hats: 'rolling', bass: 'sub', lead: 'melody', extra: 'stabs', leadWave: 'triangle', swing: 0,
+  },
+  {
+    name: 'Catalyst Heart', mood: 'CALM', bpm: 132, root: 45, scale: 'minor', seed: 1212,
+    chords: [[0, 'min'], [5, 'maj7'], [2, 'maj'], [6, 'add9'], [0, 'min'], [3, 'maj'], [5, 'maj7'], [4, 'sus']],
+    sections: [[0, 12, 0.14, 'intro'], [12, 36, 0.52, 'a'], [36, 68, 0.85, 'b'], [68, 96, 0.55, 'a2'], [96, 108, 0.22, 'outro']],
+    drums: 'break', hats: 'shaker', bass: 'reese', lead: 'choir', extra: 'stabs', leadWave: 'sine', swing: 0.04,
   },
 ];
 
@@ -439,13 +457,22 @@ class MusicEngine {
     comp.ratio.value = 5;
     comp.attack.value = 0.003;
     comp.release.value = 0.2;
+    this.muffle = ctx.createBiquadFilter();
+    this.muffle.type = 'lowpass';
+    this.muffle.frequency.value = 20000;
+    this.muffle.Q.value = 0.8;
+    this.analyser = ctx.createAnalyser();
+    this.analyser.fftSize = 64;
+    this.analyser.smoothingTimeConstant = 0.76;
     this.out = ctx.createGain();
-    this.out.gain.value = this.volume;
+    this.out.gain.value = this.volume * (settings.masterVolume !== undefined ? settings.masterVolume : 1);
     this.fade = ctx.createGain();
     this.fade.gain.value = 0.0001;
-    this.fade.connect(comp);
+    this.fade.connect(this.muffle);
+    this.muffle.connect(comp);
     comp.connect(this.out);
-    this.out.connect(ctx.destination);
+    this.out.connect(this.analyser);
+    this.analyser.connect(ctx.destination);
     this.bus = ctx.createGain();
     this.duck = ctx.createGain();
     this.duck.gain.value = 1;
@@ -508,7 +535,29 @@ class MusicEngine {
 
   setVolume(v) {
     this.volume = v;
-    if (this.ctx && this.out) this.out.gain.setTargetAtTime(v, this.ctx.currentTime, 0.06);
+    const mv = settings.masterVolume !== undefined ? settings.masterVolume : 1;
+    if (this.ctx && this.out) this.out.gain.setTargetAtTime(v * mv, this.ctx.currentTime, 0.06);
+  }
+  setFocusMuffle(active) {
+    if (!this.ctx || !this.muffle) return;
+    const freq = (active && settings.focusFilter !== false) ? 720 : 20000;
+    this.muffle.frequency.setTargetAtTime(freq, this.ctx.currentTime, 0.09);
+  }
+  playTrack(index) {
+    if (index < 0 || index >= this.tracks.length) return;
+    if (!this.on) {
+      this.ensure();
+      if (!this.ctx) return;
+      this.on = true;
+      if (this.timer) clearInterval(this.timer);
+      this.timer = setInterval(() => this.schedule(), 70);
+    }
+    this.play(index);
+  }
+  getSpectrum(outArr) {
+    if (!this.analyser || !this.on) { outArr.fill(0); return false; }
+    this.analyser.getByteFrequencyData(outArr);
+    return true;
   }
   setIntensity(x) { this.targetIntensity = clamp(x, 0, 1); }
 
@@ -611,6 +660,7 @@ class MusicEngine {
   /* 情景音乐：探索 / 追捕。追捕时自动切到 CHASE 曲目并拉满强度。 */
   setMood(mode) {
     this.mood = mode;
+    if (settings.musicAutoMood === false || this.lockTrack) return;
     if (!this.on || !this.track) return;
     if (this.time - this.lastMoodSwitch < 2.0) return;
     const cur = this.catalog[this.trackIndex];

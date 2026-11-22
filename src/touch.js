@@ -1,4 +1,4 @@
-import { clamp, isMobileDevice, settings, saveSettings } from './util.js';
+import { clamp, isMobileDevice, settings, saveSettings, haptic } from './util.js';
 
 /* =========================================================================
    移动端与触屏控制系统
@@ -54,6 +54,9 @@ export class TouchControls {
       btnUse: document.getElementById('btn-touch-use'),
       btnMelee: document.getElementById('btn-touch-melee'),
       btnTurn: document.getElementById('btn-touch-turn'),
+      btnDash: document.getElementById('btn-touch-dash'),
+      btnFocus: document.getElementById('btn-touch-focus'),
+      btnEmote: document.getElementById('btn-touch-emote'),
       quickbar: document.getElementById('touch-quickbar'),
       qbMission: document.getElementById('btn-qb-mission'),
       qbMissionDot: document.getElementById('qb-mission-dot'),
@@ -61,6 +64,8 @@ export class TouchControls {
       qbTrial: document.getElementById('btn-qb-trial'),
       qbRecords: document.getElementById('btn-qb-records'),
       qbChat: document.getElementById('btn-qb-chat'),
+      qbSocial: document.getElementById('btn-qb-social'),
+      qbSettings: document.getElementById('btn-qb-settings'),
       qbPause: document.getElementById('btn-qb-pause'),
       portraitTip: document.getElementById('portrait-tip'),
       btnPortraitFs: document.getElementById('btn-portrait-fs'),
@@ -75,9 +80,50 @@ export class TouchControls {
     this._lastMissionDot = false;
     this._lastHudVisible = null;
 
+    this._gyroBound = false;
+    this._gyroLast = null;
     this._bindEvents();
     this.refreshMode();
+    this.applyVisualPrefs();
     this._updatePortraitTip();
+  }
+
+  applyVisualPrefs() {
+    document.body.classList.toggle('touch-lefthand', !!settings.touchLeftHand);
+    const root = this.dom.root;
+    if (root) {
+      root.style.setProperty('--touch-scale', String(clamp(settings.touchScale || 1, 0.75, 1.35)));
+      root.style.setProperty('--touch-opacity', String(clamp(settings.touchOpacity || 0.88, 0.35, 1)));
+    }
+    if (settings.gyro) this.enableGyro();
+  }
+
+  async enableGyro() {
+    if (this._gyroBound) return true;
+    try {
+      if (typeof DeviceOrientationEvent !== 'undefined' && typeof DeviceOrientationEvent.requestPermission === 'function') {
+        const res = await DeviceOrientationEvent.requestPermission();
+        if (res !== 'granted') return false;
+      }
+      this._gyroBound = true;
+      window.addEventListener('deviceorientation', (e) => {
+        if (!this.active || !settings.gyro || e.alpha === null || e.beta === null) return;
+        const a = e.alpha;
+        const b = e.beta;
+        if (this._gyroLast) {
+          let da = a - this._gyroLast.a;
+          if (da > 180) da -= 360;
+          if (da < -180) da += 360;
+          const db = b - this._gyroLast.b;
+          if (Math.abs(da) < 25 && Math.abs(db) < 25 && this.hooks.onLook) {
+            const gSens = 0.011 * (settings.gyroSens || 1);
+            this.hooks.onLook(-da * gSens, -db * gSens * (settings.invertY ? -1 : 1));
+          }
+        }
+        this._gyroLast = { a, b };
+      }, { passive: true });
+      return true;
+    } catch (e) { return false; }
   }
 
   /* ------------------------------------------------ 模式判定与显隐 */
@@ -202,11 +248,7 @@ export class TouchControls {
   }
 
   /* ------------------------------------------------ 内部视觉与手势 */
-  _haptic(ms = 8) {
-    try {
-      if (navigator.vibrate) navigator.vibrate(ms);
-    } catch (e) { /* ignore */ }
-  }
+  _haptic(ms = 8) { haptic(ms); }
 
   _resetJoyVisual() {
     const { joyBase, joyKnob } = this.dom;
@@ -276,9 +318,8 @@ export class TouchControls {
 
   _applyLookDelta(dx, dy) {
     if (!this.hooks.onLook) return;
-    /* 按屏幕短边自适应归一化，手机竖屏/横屏/平板手感一致 */
     const scale = 0.0046 * (settings.sens || 1);
-    this.hooks.onLook(dx * scale, dy * scale);
+    this.hooks.onLook(dx * scale, dy * scale * (settings.invertY ? -1 : 1));
   }
 
   _bindEvents() {
@@ -493,6 +534,29 @@ export class TouchControls {
       },
     });
 
+    bindActionBtn(this.dom.btnDash, {
+      onPress: () => {
+        this._haptic(14);
+        if (this.hooks.onDash) this.hooks.onDash();
+      },
+    });
+
+    bindActionBtn(this.dom.btnFocus, {
+      allowLookDrag: false,
+      onPress: () => {
+        this._haptic(12);
+        if (this.hooks.onToggleFocus) this.hooks.onToggleFocus();
+      },
+    });
+
+    bindActionBtn(this.dom.btnEmote, {
+      allowLookDrag: false,
+      onPress: () => {
+        this._haptic(6);
+        if (this.hooks.onToggleEmote) this.hooks.onToggleEmote();
+      },
+    });
+
     /* ---------------- 顶部快捷栏 ---------------- */
     const bindQuick = (el, fn) => {
       if (!el) return;
@@ -508,6 +572,8 @@ export class TouchControls {
     bindQuick(this.dom.qbTrial, () => this.hooks.onToggleTrial && this.hooks.onToggleTrial());
     bindQuick(this.dom.qbRecords, () => this.hooks.onToggleRecords && this.hooks.onToggleRecords());
     bindQuick(this.dom.qbChat, () => this.hooks.onOpenChat && this.hooks.onOpenChat());
+    bindQuick(this.dom.qbSocial, () => this.hooks.onToggleSocial && this.hooks.onToggleSocial());
+    bindQuick(this.dom.qbSettings, () => this.hooks.onToggleSettings && this.hooks.onToggleSettings());
     bindQuick(this.dom.qbPause, () => this.hooks.onTogglePause && this.hooks.onTogglePause());
 
     /* 点击中央互动提示条可直接触发对应动作（缴械或滑索/攀爬互动） */

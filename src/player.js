@@ -69,6 +69,8 @@ export function createPlayer(world, hooks) {
     lastSafe: { pos: new THREE.Vector3(world.spawnPoint.x, world.spawnPoint.y + 0.06, world.spawnPoint.z), yaw: world.spawnPoint.yaw },
     safeTimer: 0,
     deathReason: '',
+    dashCd: 0,
+    perfectRollWindow: 0,
   };
 
   let jumpQueued = false;
@@ -232,21 +234,57 @@ export function createPlayer(world, hooks) {
   }
 
   /* ------------------------------------------------------ 动作 */
+  function triggerDash() {
+    if (P.moveState === 'dead' || P.moveState === 'climb' || P.moveState === 'zipline' || P.moveState === 'mantle') return false;
+    if (P.dashCd > 0 || P.stamina < 24) return false;
+    const fwd = forwardVec();
+    const boost = Math.max(15.2, horizSpeed() + 4.4) * skillEffect.sprintMult();
+    P.vel.x = fwd.x * boost;
+    P.vel.z = fwd.z * boost;
+    if (!P.grounded) P.vel.y = Math.max(P.vel.y, 4.2);
+    P.stamina = Math.max(0, P.stamina - 24 * skillEffect.staminaMult());
+    P.dashCd = skillEffect.dashCd();
+    P.momentum = 1.0;
+    P.fovKick = Math.max(P.fovKick, 8.5);
+    P.trauma = Math.max(P.trauma, 0.22);
+    audio.dash();
+    gain(75, 'FOCUS DASH');
+    world.burst(new THREE.Vector3(P.pos.x, P.pos.y + 1.0, P.pos.z), 0x5ad7ff, 18, { life: 0.45, spread: 2.6, upBias: 0.3, gravity: 2, additive: true, size: 0.14 });
+    return true;
+  }
+
+  function queuePerfectRoll() {
+    P.perfectRollWindow = 0.28;
+  }
+
   function doJump() {
-    if (P.moveState === 'crouch' || P.moveState === 'slide') {
+    const wasSlide = P.moveState === 'slide';
+    if (P.moveState === 'crouch' || wasSlide) {
       P.moveState = 'normal';
       P.slide = null;
       audio.stopLoop('slide');
     }
-    P.vel.y = PHYS.JUMP_VEL;
+    P.vel.y = wasSlide ? PHYS.JUMP_VEL * 1.06 : PHYS.JUMP_VEL;
+    if (wasSlide) {
+      const hs0 = horizSpeed();
+      if (hs0 > 4) {
+        const scale = Math.min(1.16, (hs0 + 1.8) / hs0);
+        P.vel.x *= scale;
+        P.vel.z *= scale;
+      }
+      P.fovKick = Math.max(P.fovKick, 5.5);
+      gain(65, 'SLIDE-HOP');
+      audio.slideHop();
+    } else {
+      if (horizSpeed() > 8.5) gain(25, 'JUMP');
+      audio.jump();
+    }
     P.grounded = false;
     P.coyote = 0;
     P.jumpBuffer = 0;
     P.fallStartY = P.pos.y;
     stat('jumps');
-    if (horizSpeed() > 8.5) gain(25, 'JUMP');
-    audio.jump();
-    world.burst(new THREE.Vector3(P.pos.x, P.pos.y + 0.08, P.pos.z), 0xd8dee2, 12, { life: 0.4, spread: 1.2, upBias: 0.4, gravity: 3 });
+    world.burst(new THREE.Vector3(P.pos.x, P.pos.y + 0.08, P.pos.z), wasSlide ? 0x5ad7ff : 0xd8dee2, 12, { life: 0.4, spread: 1.2, upBias: 0.4, gravity: 3 });
   }
 
   function startVault(v) {
@@ -634,6 +672,8 @@ export function createPlayer(world, hooks) {
   function update(dt) {
     P.physSteps++;
     if (P.wallCooldown > 0) P.wallCooldown -= dt;
+    if (P.dashCd > 0) P.dashCd = Math.max(0, P.dashCd - dt);
+    if (P.perfectRollWindow > 0) P.perfectRollWindow = Math.max(0, P.perfectRollWindow - dt);
     if (interactTimer > 0) interactTimer -= dt;
     P.interactTimer = interactTimer;
     if (P.camTurn) {
@@ -898,18 +938,26 @@ export function createPlayer(world, hooks) {
         hooks.onLand(P.impact, P.surface);
         world.burst(new THREE.Vector3(P.pos.x, P.pos.y + 0.06, P.pos.z), 0xd8dee2, Math.min(24, 7 + P.impact), { life: 0.5, spread: 2.4 + P.impact * 0.08, upBias: 0.5, gravity: 5 });
       }
-      if (P.impact > 9 && horizSpeed() > 6.5 && (hooks.crouchHeld() || hooks.sprintHeld() || P.impact > 14)) {
+      if (P.impact > 8.5 && horizSpeed() > 5.8 && (P.perfectRollWindow > 0 || hooks.crouchHeld() || hooks.sprintHeld() || P.impact > 14)) {
+        const perfect = P.perfectRollWindow > 0;
+        P.perfectRollWindow = 0;
         P.moveState = 'roll';
         P.stateTime = 0;
         P.rollAnim = -Math.PI * 2;
-        P.fovKick = 4;
-        gain(80, 'ROLL');
-        audio.roll();
-        P.vel.x *= 1.05;
-        P.vel.z *= 1.05;
-        const keep = skillEffect.rollKeep();
-        P.vel.x *= keep;
-        P.vel.z *= keep;
+        P.fovKick = perfect ? 6.5 : 4;
+        if (perfect) {
+          gain(135, 'PERFECT ROLL');
+          audio.perfectRoll();
+          P.stamina = Math.min(100, P.stamina + 16);
+          P.vel.x *= 1.12;
+          P.vel.z *= 1.12;
+        } else {
+          gain(80, 'ROLL');
+          audio.roll();
+          const keep = skillEffect.rollKeep();
+          P.vel.x *= 1.05 * keep;
+          P.vel.z *= 1.05 * keep;
+        }
       } else if (P.impact > 15) {
         P.trauma = Math.max(P.trauma, 0.55);
         P.damageFlash = Math.max(P.damageFlash, 0.5);
@@ -958,5 +1006,5 @@ export function createPlayer(world, hooks) {
     if (P.pos.y < -25) die('void');
   }
 
-  return { P, update, respawn, reset, die, teleport, queueJump, queueInteract, quickTurn };
+  return { P, update, respawn, reset, die, teleport, queueJump, queueInteract, quickTurn, triggerDash, queuePerfectRoll };
 }

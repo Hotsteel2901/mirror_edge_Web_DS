@@ -1,7 +1,7 @@
 import * as THREE from '../vendor/three.module.js';
 
 /* =========================================================================
-   通用工具 / 常量 / 设置持久化
+   通用工具 / 常量 / 设置持久化（Ultra Edition）
    ========================================================================= */
 
 export const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
@@ -65,13 +65,13 @@ export const PHYS = {
   SPRINT_SPEED: 11.6,
   CROUCH_SPEED: 3.6,
   JUMP_VEL: 10.0,
-  COYOTE: 0.13,
-  JUMP_BUFFER: 0.15,
+  COYOTE: 0.14,
+  JUMP_BUFFER: 0.16,
   FATAL_IMPACT: 27,
   STREET_Y: 1.0,
-  WALLRUN_COOLDOWN: 0.32,
-  WALLRUN_GRAVITY: 5.2,   /* 蹬墙跑时的专属重力（远小于 GRAVITY，形成贴墙滑行感） */
-  AUTO_STEP_MAX: 0.38,    /* 无需翻越即可自动迈上的最大高度 */
+  WALLRUN_COOLDOWN: 0.28,
+  WALLRUN_GRAVITY: 5.0,
+  AUTO_STEP_MAX: 0.40,
 };
 
 /* 本地存储 */
@@ -99,25 +99,64 @@ export function isMobileDevice() {
 const _savedSettings = loadJSON('mirrorweb-settings', null);
 const _mobileInit = isMobileDevice();
 
-/* 设置（与旧版键名兼容；首次在移动设备打开默认采用均衡画质保障流畅帧率） */
-export const settings = {
+export const DEFAULT_SETTINGS = {
+  /* 核心设置 */
   sens: 1.0,
-  fov: 80,
+  fov: 82,
   quality: _mobileInit ? 'medium' : 'high',
+  masterVolume: 1.0,
   volume: 0.8,
-  musicVolume: 0.42,
+  musicVolume: 0.44,
+  windVolume: 1.0,
   musicOn: true,
+  musicAutoMood: true,
+  musicViz: true,
+  focusFilter: true,
   ghost: true,
   rt: _mobileInit ? 'off' : 'low',
   timeOfDay: 'morning',
+  dayCycle: false,
+  colorProfile: 'classic',
+  /* 视觉与防晕动 */
+  speedLines: true,
+  headBob: 1.0,
+  dynFov: 1.0,
+  showCompass: true,
+  showRadar: true,
+  showFps: false,
+  /* 操控与移动端 */
+  invertY: false,
+  sprintToggle: false,
+  touch: 'auto',
+  autoSprint: true,
+  touchScale: 1.0,
+  touchOpacity: 0.88,
+  touchLeftHand: false,
+  gyro: false,
+  gyroSens: 1.0,
+  haptics: true,
+  /* 联机与社交 */
   net: true,
   name: '',
   room: 'white-city',
-  touch: 'auto',
-  autoSprint: true,
+  gameMode: 'freerun',
 };
+
+/* 设置（与旧版键名完全兼容） */
+export const settings = Object.assign({}, DEFAULT_SETTINGS);
 try { if (_savedSettings) Object.assign(settings, _savedSettings); } catch (e) { /* ignore */ }
 export function saveSettings() { saveJSON('mirrorweb-settings', settings); }
+export function resetSettings() {
+  Object.assign(settings, DEFAULT_SETTINGS);
+  saveSettings();
+}
+
+export function haptic(pattern = 10) {
+  if (!settings.haptics) return;
+  try {
+    if (navigator.vibrate) navigator.vibrate(pattern);
+  } catch (e) { /* ignore */ }
+}
 
 export function sanitizeText(s, max = 12) {
   return String(s || '')
