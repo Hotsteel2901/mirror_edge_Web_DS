@@ -3,7 +3,7 @@ import {
   clamp, damp, fmtTime, settings, saveSettings, resetSettings, sanitizeText, haptic,
 } from './util.js';
 import { audio } from './audio.js';
-import { music, TRACK_CATALOG } from './music.js';
+import { music } from './music.js';
 import { net, PUBLIC_ROOMS } from './net.js';
 import {
   profile, saveProfile, addCredits, addXp, rankName, exportProfileData, importProfileData, skillEffect,
@@ -20,15 +20,15 @@ import {
    ========================================================================= */
 
 export const LANDMARKS = [
-  { id: 'spawn',  name: '起点教学屋顶',   desc: '经典红白跑酷起点',       pos: [0, 14.5, 0],     yaw: -Math.PI / 2 },
-  { id: 'shard',  name: 'The Shard 塔顶', desc: '全城最高玻璃尖塔停机坪', pos: [138, 121.0, -184], yaw: 0.6 },
-  { id: 'harbor', name: '海湾集装箱码头', desc: '海风、龙门吊与货轮',     pos: [-184, 5.5, 138], yaw: -0.8 },
-  { id: 'plaza',  name: '中央公园广场',   desc: '开阔低空连跳区',         pos: [52, 18.0, -152], yaw: 0.2 },
-  { id: 'bridge', name: '高架主干道',     desc: '高速长直线冲刺段',       pos: [94, 24.5, 0],    yaw: -Math.PI / 2 },
-  { id: 'tower',  name: '东区摩天楼群',   desc: '高密度滑索与蹬墙区',     pos: [150, 62.0, -148], yaw: 2.2 },
-  { id: 'arena',  name: '天空跑酷竞技场', desc: '双面墙跑/滑铲/气流井综合场', pos: [-52, 27.6, -98], yaw: 0 },
-  { id: 'twins',  name: '双子玻璃塔连廊', desc: '双层空中走廊与交叉飞索', pos: [118, 45.6, -92], yaw: -1.57 },
-  { id: 'cranes', name: '海湾集装箱栈桥', desc: '阶梯货柜塔与弹射起飞台', pos: [-136, 15.2, 118], yaw: 1.2 },
+  { id: 'spawn',  name: '起点教学屋顶',   desc: '经典红白跑酷起点',       pos: [1.5, 18.06, 0],  yaw: -Math.PI / 2 },
+  { id: 'shard',  name: 'The Shard 塔顶', desc: '全城最高玻璃尖塔停机坪', pos: [136, 118.35, -184], yaw: 0.6 },
+  { id: 'harbor', name: '海湾集装箱码头', desc: '海风、龙门吊与货轮',     pos: [-120, 2.8, 269], yaw: Math.PI },
+  { id: 'plaza',  name: '中央公园广场',   desc: '开阔的街区广场',         pos: [-184, 0, 138], yaw: 0.2 },
+  { id: 'bridge', name: '高架主干道',     desc: '高速长直线冲刺段',       pos: [94, 15, -161], yaw: -Math.PI / 2 },
+  { id: 'tower',  name: '东区摩天楼群',   desc: '高密度滑索与蹬墙区',     pos: [150, 52, -125], yaw: 2.2, search: 48 },
+  { id: 'arena',  name: '天空跑酷竞技场', desc: '双面墙跑/滑铲/气流井综合场', pos: [-69.3, 26, -98], yaw: -Math.PI / 2 },
+  { id: 'twins',  name: '双子玻璃塔连廊', desc: '空中走廊与攀爬管', pos: [118, 44.06, -92], yaw: -Math.PI / 2 },
+  { id: 'cranes', name: '海湾集装箱栈桥', desc: '阶梯货柜塔与弹射起飞台', pos: [-136, 14.66, 120.4], yaw: 0 },
 ];
 
 export const EMOTES = [
@@ -54,7 +54,7 @@ const RANKS = [
 
 function copyText(text) {
   if (navigator.clipboard && navigator.clipboard.writeText) {
-    return navigator.clipboard.writeText(text).catch(() => fallbackCopy(text));
+    return navigator.clipboard.writeText(text).then(() => true, () => fallbackCopy(text));
   }
   return Promise.resolve(fallbackCopy(text));
 }
@@ -65,9 +65,9 @@ function fallbackCopy(text) {
     ta.style.cssText = 'position:fixed;left:-9999px;top:0';
     document.body.appendChild(ta);
     ta.select();
-    document.execCommand('copy');
-    ta.remove();
-  } catch (e) { /* ignore */ }
+    try { return document.execCommand('copy'); }
+    finally { ta.remove(); }
+  } catch { return false; }
 }
 
 export class UltraSystem {
@@ -214,8 +214,9 @@ export class UltraSystem {
     if (d.emoteWheel) {
       d.emoteWheel.innerHTML = EMOTES.map((em) =>
         `<button type="button" class="emote-btn" data-code="${em.code}" data-label="${em.label}"><span>${em.code}</span><small>${em.label}</small></button>`
-      ).join('');
+      ).join('') + '<button type="button" class="emote-close">取消</button>';
       d.emoteWheel.addEventListener('click', (e) => {
+        if (e.target.closest('.emote-close')) { this.toggleEmoteWheel(false); return; }
         const btn = e.target.closest('.emote-btn');
         if (!btn) return;
         this.triggerEmote(btn.dataset.code, btn.dataset.label);
@@ -306,8 +307,10 @@ export class UltraSystem {
         if (!btn) return;
         const lm = LANDMARKS.find((x) => x.id === btn.dataset.lm);
         if (!lm) return;
+        const landing = this.api.getWorld()?.findLanding(...lm.pos, lm.search);
+        if (!landing) { this.api.showToast('地标附近暂无安全落脚点', 2000); return; }
         this.toggleSocial(false);
-        this.api.teleport(lm.pos[0], lm.pos[1], lm.pos[2], lm.yaw);
+        this.api.teleport(...landing, lm.yaw);
         audio.whoosh();
         this.api.showToast(`✦ 已传送至 ${lm.name}`, 2000);
       });
@@ -378,6 +381,16 @@ export class UltraSystem {
     });
     bindInput('uset-windvol', 'windVolume', 'range');
     bindInput('uset-focusfilter', 'focusFilter', 'bool');
+    bindInput('uset-advanced-music', 'advancedMusic', 'bool', (enabled) => {
+      const playing = music.on;
+      music.setAdvanced(enabled);
+      if (!playing && settings.musicOn) music.start(!this.api.isPlaying());
+      if (enabled && music.on) {
+        audio.tone({ f0: 440, type: 'sine', dur: 0.18, gain: 0.035 });
+        audio.tone({ f0: 659.25, type: 'sine', dur: 0.34, gain: 0.04, when: audio.ctx.currentTime + 0.12 });
+        this.api.showToast('♫ 进阶音乐 · ' + music.activeCatalog[music.activeIndex].name, 3000);
+      }
+    });
     bindInput('uset-automood', 'musicAutoMood', 'bool');
     bindInput('uset-musicviz', 'musicViz', 'bool', () => this.applyHudPrefs());
 
@@ -389,8 +402,8 @@ export class UltraSystem {
     }
     if (d.btnMusicLock) {
       d.btnMusicLock.addEventListener('click', () => {
-        music.lockTrack = !music.lockTrack;
-        d.btnMusicLock.textContent = music.lockTrack ? '🔒 单曲循环：开' : '🔁 情景自动切歌';
+        music.setTrackLock(!music.lockTrack);
+        d.btnMusicLock.textContent = music.lockTrack ? '🔒 单曲循环：开' : '单曲循环：关';
         audio.uiClick();
       });
     }
@@ -404,11 +417,14 @@ export class UltraSystem {
     /* 存档导入 / 导出 / 重置 */
     if (d.btnExportSave) {
       d.btnExportSave.addEventListener('click', () => {
-        const json = exportProfileData();
+        let json;
+        try { json = exportProfileData(); }
+        catch { this.api.showToast('浏览器存储不可用，无法导出', 2600); return; }
         if (d.saveIoArea) d.saveIoArea.value = json;
-        copyText(json);
+        copyText(json).then((copied) => this.api.showToast(
+          copied ? '💾 存档代码已导出并复制到剪贴板' : '💾 存档已导出，可从文本框复制', 2200,
+        ));
         audio.uiClick();
-        this.api.showToast('💾 存档代码已导出并复制到剪贴板', 2200);
       });
     }
     if (d.btnImportSave) {
@@ -418,8 +434,7 @@ export class UltraSystem {
         const res = importProfileData(raw);
         if (res.ok) {
           audio.levelUp();
-          this.api.showToast('✔ 存档导入成功！正在刷新状态…', 2200);
-          this.api.onProfileImported();
+          window.location.reload();
         } else {
           audio.missionFail();
           this.api.showToast('✖ 导入失败：' + res.reason, 2200);
@@ -483,7 +498,7 @@ export class UltraSystem {
       ['uset-gyro', 'gyro', 'bool'], ['uset-gyrosens', 'gyroSens', 'range'],
       ['uset-mastervol', 'masterVolume', 'range'], ['uset-windvol', 'windVolume', 'range'],
       ['uset-focusfilter', 'focusFilter', 'bool'], ['uset-automood', 'musicAutoMood', 'bool'],
-      ['uset-musicviz', 'musicViz', 'bool'],
+      ['uset-musicviz', 'musicViz', 'bool'], ['uset-advanced-music', 'advancedMusic', 'bool'],
     ];
     for (const [id, k, t] of pairs) {
       const el = document.getElementById(id);
@@ -498,6 +513,7 @@ export class UltraSystem {
     this.api.applyTouchPrefs();
     audio.setMasterVolume(settings.masterVolume !== undefined ? settings.masterVolume : 1);
     music.setVolume(settings.musicVolume);
+    music.setAdvanced(settings.advancedMusic === true);
     this.applyHudPrefs();
   }
 
@@ -518,7 +534,7 @@ export class UltraSystem {
     this.flowRushScore = 0;
     this.flowRushActive = (mode === 'flowrush');
     if (this.dom.modeSelect) this.dom.modeSelect.value = mode;
-    const labels = { freerun: '自由跑酷', pursuit: '极速猎杀 · 高警报生存', flowrush: '极速连击 · 90秒挑战' };
+    const labels = { freerun: '自由跑酷', pursuit: '极速猎杀 · 高警报生存', flowrush: '极速连击 · 90秒挑战', power: '城市复电' };
     this.api.showToast(`🎮 模式切换：${labels[mode] || mode}`, 2000);
     if (mode === 'flowrush') {
       this.modeTimer = 90;
@@ -532,7 +548,7 @@ export class UltraSystem {
   _updateModeBanner() {
     const el = this.dom.modeBanner;
     if (!el) return;
-    if (this.mode === 'freerun') {
+    if (this.mode === 'freerun' || this.mode === 'power') {
       el.classList.remove('show');
       return;
     }
@@ -605,8 +621,11 @@ export class UltraSystem {
 
   /* ------------------------------------------------ 表情 & 3D 战术信标 & 竞速 */
   toggleEmoteWheel(force) {
-    this.emoteOpen = force !== undefined ? force : !this.emoteOpen;
+    const next = force !== undefined ? force : !this.emoteOpen;
+    if (next === this.emoteOpen) return;
+    this.emoteOpen = next;
     if (this.dom.emoteWheel) this.dom.emoteWheel.classList.toggle('show', this.emoteOpen);
+    this.api.onEmoteWheelChange(next);
   }
 
   triggerEmote(code, label) {
@@ -777,10 +796,10 @@ export class UltraSystem {
   }
 
   /* ------------------------------------------------ 每帧更新 */
-  update(dt, playing) {
+  update(dt, playing, elapsed = dt) {
     /* FPS 计算 */
     this._fpsFrames++;
-    this._fpsAcc += dt;
+    this._fpsAcc += elapsed;
     if (this._fpsAcc >= 0.5) {
       this._fpsVal = Math.round(this._fpsFrames / this._fpsAcc);
       this._fpsFrames = 0;
@@ -821,7 +840,7 @@ export class UltraSystem {
 
     /* 联机竞速倒计时 */
     if (this.raceCountdown > 0) {
-      this.raceCountdown -= dt;
+      this.raceCountdown -= elapsed;
       const cInt = Math.ceil(this.raceCountdown);
       if (cInt < this._lastCdInt && cInt > 0) {
         this._lastCdInt = cInt;
@@ -881,8 +900,8 @@ export class UltraSystem {
 
     /* 特殊玩法模式循环 */
     if (this.mode === 'pursuit') {
-      this.modeTimer += dt;
-      this.pursuitBonusAcc += dt;
+      this.modeTimer += elapsed;
+      this.pursuitBonusAcc += elapsed;
       const combat = this.api.getCombat();
       if (combat && combat.alarm < 8) combat.alarm = 14;
       if (this.pursuitBonusAcc >= 15) {
@@ -894,7 +913,7 @@ export class UltraSystem {
       }
       this._updateModeBanner();
     } else if (this.mode === 'flowrush' && this.flowRushActive) {
-      this.modeTimer = Math.max(0, this.modeTimer - dt);
+      this.modeTimer = Math.max(0, this.modeTimer - elapsed);
       this._updateModeBanner();
       if (this.modeTimer <= 0) {
         this.flowRushActive = false;

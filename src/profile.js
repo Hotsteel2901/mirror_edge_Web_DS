@@ -43,6 +43,7 @@ const DEFAULT = {
   story: 0,
   missionsDone: [],
   missionHistory: 0,
+  powerBest: 0,
   daily: { date: '', done: false, score: 0 },
   totalCredits: 0,
   kudos: 0,
@@ -67,6 +68,7 @@ export function saveProfile() {
     story: profile.story,
     missionsDone: profile.missionsDone,
     missionHistory: profile.missionHistory,
+    powerBest: profile.powerBest,
     daily: profile.daily,
     totalCredits: profile.totalCredits,
     kudos: profile.kudos || 0,
@@ -75,36 +77,84 @@ export function saveProfile() {
   });
 }
 
+const saveFields = {
+  profile: {}, settings: {}, flow: {}, trials: {}, achievements: [], routes: [], coins: [],
+};
+const storageKey = (field) => `mirrorweb-${field}`;
+const ghostPrefix = 'mirrorweb-ghost-';
+const isRouteId = (id) => /^R-(tutorial|\d+)$/.test(id);
+const isRecord = (v) => !!v && typeof v === 'object' && !Array.isArray(v);
+const isStringArray = (v) => Array.isArray(v) && v.every((entry) => typeof entry === 'string');
+
+function storedGhostKeys() {
+  return Object.keys(localStorage).filter((key) => key.startsWith(ghostPrefix) && isRouteId(key.slice(ghostPrefix.length)));
+}
+
 export function exportProfileData() {
-  return JSON.stringify({
-    v: 2,
-    exportedAt: new Date().toISOString(),
-    profile: loadJSON(KEY, profile),
-    settings: loadJSON('mirrorweb-settings', {}),
-    flow: loadJSON('mirrorweb-flow', {}),
-    trials: loadJSON('mirrorweb-trials', {}),
-    achievements: loadJSON('mirrorweb-achievements', []),
-    routes: loadJSON('mirrorweb-routes', []),
-  });
+  const data = { v: 3, exportedAt: new Date().toISOString() };
+  for (const [field, fallback] of Object.entries(saveFields)) {
+    data[field] = loadJSON(storageKey(field), field === 'profile' ? profile : fallback);
+  }
+  data.ghosts = Object.fromEntries(storedGhostKeys().map((key) => [
+    key.slice(ghostPrefix.length), localStorage.getItem(key),
+  ]));
+  return JSON.stringify(data);
 }
 
 export function importProfileData(raw) {
+  let data;
+  try { data = JSON.parse(raw); }
+  catch { return { ok: false, reason: 'JSON 解析失败' }; }
+  if (!isRecord(data) || !isRecord(data.profile) || ![undefined, 1, 2, 3].includes(data.v)) {
+    return { ok: false, reason: '无效的存档格式' };
+  }
+  for (const [field, fallback] of Object.entries(saveFields)) {
+    if (!(field in data)) continue;
+    const valid = Array.isArray(fallback) ? isStringArray(data[field]) : isRecord(data[field]);
+    if (!valid) return { ok: false, reason: `存档字段无效 · ${field}` };
+  }
+  const invalidProfile = Object.entries(DEFAULT).some(([field, fallback]) => {
+    if (!(field in data.profile)) return false;
+    const value = data.profile[field];
+    if (Array.isArray(fallback)) return !isStringArray(value);
+    if (typeof fallback === 'number') return !Number.isFinite(value) || value < 0;
+    if (typeof fallback === 'string') return typeof value !== 'string';
+    return !isRecord(value);
+  });
+  if (invalidProfile) return { ok: false, reason: '跑者档案字段无效' };
+  if (data.ghosts !== undefined && (!isRecord(data.ghosts) || Object.entries(data.ghosts).some(
+    ([id, ghost]) => !isRouteId(id) || typeof ghost !== 'string' || ghost.length > 100000 || !/^[A-Za-z0-9+/]+=*$/.test(ghost),
+  ))) return { ok: false, reason: '幽灵轨迹格式无效' };
+
+  const updates = new Map();
+  for (const field of Object.keys(saveFields)) {
+    if (field in data) updates.set(storageKey(field), JSON.stringify(data[field]));
+  }
   try {
-    const data = JSON.parse(raw);
-    if (!data || typeof data !== 'object' || !data.profile) return { ok: false, reason: '无效的存档格式' };
-    Object.assign(profile, DEFAULT, data.profile);
-    profile.skills = Object.assign({}, data.profile.skills || {});
-    profile.skins = Array.isArray(data.profile.skins) && data.profile.skins.length ? data.profile.skins : ['faith'];
-    if (!profile.skins.includes('faith')) profile.skins.push('faith');
-    saveProfile();
-    if (data.settings) saveJSON('mirrorweb-settings', data.settings);
-    if (data.flow) saveJSON('mirrorweb-flow', data.flow);
-    if (data.trials) saveJSON('mirrorweb-trials', data.trials);
-    if (Array.isArray(data.achievements)) saveJSON('mirrorweb-achievements', data.achievements);
-    if (Array.isArray(data.routes)) saveJSON('mirrorweb-routes', data.routes);
+    if (data.ghosts) {
+      for (const key of storedGhostKeys()) updates.set(key, null);
+      for (const [id, ghost] of Object.entries(data.ghosts)) updates.set(ghostPrefix + id, ghost);
+    }
+    const previous = new Map([...updates.keys()].map((key) => [key, localStorage.getItem(key)]));
+    const written = [];
+    try {
+      // 先腾出被替换记录的空间，失败时恢复导入前的内容。
+      for (const key of updates.keys()) {
+        localStorage.removeItem(key);
+        written.push(key);
+      }
+      for (const [key, value] of updates) if (value !== null) localStorage.setItem(key, value);
+    } catch {
+      for (const key of written) localStorage.removeItem(key);
+      for (const key of written) {
+        const value = previous.get(key);
+        if (value !== null) localStorage.setItem(key, value);
+      }
+      return { ok: false, reason: '存储空间不足，已保留原存档' };
+    }
     return { ok: true };
-  } catch (e) {
-    return { ok: false, reason: 'JSON 解析失败' };
+  } catch {
+    return { ok: false, reason: '浏览器存储不可用' };
   }
 }
 

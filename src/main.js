@@ -6,7 +6,7 @@ import {
   makeCanvas, PHYS, settings, saveSettings, saveJSON, loadJSON, sanitizeText, isMobileDevice,
 } from './util.js';
 import { audio } from './audio.js';
-import { music, TRACK_CATALOG } from './music.js';
+import { music } from './music.js';
 import { net } from './net.js';
 import { buildWorld } from './world.js';
 import { createPlayer } from './player.js';
@@ -14,6 +14,7 @@ import { CombatSystem } from './combat.js';
 import { MissionSystem } from './missions.js';
 import { TouchControls } from './touch.js';
 import { UltraSystem } from './ultra.js';
+import { PowerRun } from './power-run.js';
 import {
   profile, SKILLS, SKINS, skillLevel, skillCost, buySkill, buySkin, equipSkin,
   addXp, addCredits, rankName, levelProgress, dailyInfo, skinDef, saveProfile, skillEffect,
@@ -194,6 +195,7 @@ let player = null;
 let P = null;
 let combat = null;
 let missions = null;
+let powerRun = null;
 let missionsOpen = false;
 let shopOpen = false;
 let meleeAnimT = 0;
@@ -273,6 +275,7 @@ const hooks = {
     dom.damage.style.opacity = 0.85;
     bankFlow(true);
     if (combat) combat.onPlayerDeath();
+    powerRun?.recover(P);
     net.sendEvent('death', { r: reason || '' });
   },
 };
@@ -293,6 +296,8 @@ let currentPrompt = '';
 let curDistrict = null;
 let focusRoute = null;
 let lockGrace = 0;
+let emoteFromKeyboard = false;
+let relockAfterEmote = false;
 
 const _moveInput = { x: 0, y: 0, len: 0 };
 let touch = null;
@@ -334,7 +339,7 @@ function getMoveInput() {
 
 touch = new TouchControls({
   onLook: (dyaw, dpitch) => {
-    if (!P || gameState !== 'playing' || paused) return;
+    if (!P || gameState !== 'playing' || paused || ultra.emoteOpen) return;
     P.yaw -= dyaw;
     P.pitch = clamp(P.pitch - dpitch, -1.45, 1.45);
   },
@@ -343,7 +348,7 @@ touch = new TouchControls({
     if (gameState === 'playing' && player) player.queueJump();
   },
   onInteract: () => {
-    if (gameState === 'playing' && player) player.queueInteract();
+    interact();
   },
   onMelee: () => {
     if (gameState === 'playing' && !paused && !anyPanelOpen()) tryMelee();
@@ -359,6 +364,11 @@ touch = new TouchControls({
   },
   onToggleEmote: () => {
     if (gameState === 'playing' && !paused && typeof ultra !== 'undefined' && ultra) ultra.toggleEmoteWheel();
+  },
+  onPrepareRoll: () => {
+    if (gameState !== 'playing' || paused || !P || P.grounded) return false;
+    player.queuePerfectRoll();
+    return true;
   },
   getSpeed: () => (P ? Math.hypot(P.vel.x, P.vel.z) : 0),
   onToggleMissions: () => { if (gameState === 'playing') toggleMissions(); },
@@ -381,6 +391,11 @@ document.addEventListener('keydown', (e) => {
     else if (e.code === 'Escape') { closeChat(); e.preventDefault(); }
     return;
   }
+  if (ultra.emoteOpen) {
+    if (e.code === 'Escape') ultra.toggleEmoteWheel(false);
+    else if (e.code !== 'Tab' && e.code !== 'Enter' && e.code !== 'Space') e.preventDefault();
+    return;
+  }
   if (e.repeat) {
     if (['Space', 'KeyW', 'KeyA', 'KeyS', 'KeyD', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(e.code)) e.preventDefault();
     return;
@@ -391,7 +406,7 @@ document.addEventListener('keydown', (e) => {
     if (gameState === 'playing') { player.queueJump(); e.preventDefault(); }
   }
   if (e.code === 'KeyE') {
-    if (gameState === 'playing') { player.queueInteract(); e.preventDefault(); }
+    if (gameState === 'playing' && !paused) { interact(); e.preventDefault(); }
   }
   if (e.code === 'KeyQ' && gameState === 'playing' && !paused && !anyPanelOpen()) {
     player.quickTurn();
@@ -412,8 +427,10 @@ document.addEventListener('keydown', (e) => {
     e.preventDefault();
   }
   if (e.code === 'KeyB' && gameState === 'playing' && !paused && !anyPanelOpen() && typeof ultra !== 'undefined' && ultra) {
-    ultra.toggleEmoteWheel();
+    emoteFromKeyboard = true;
+    ultra.toggleEmoteWheel(true);
     e.preventDefault();
+    return;
   }
   if (e.code === 'KeyZ' && gameState === 'playing' && !paused && !anyPanelOpen() && typeof ultra !== 'undefined' && ultra) {
     ultra.placePingMarker();
@@ -435,7 +452,7 @@ document.addEventListener('keydown', (e) => {
   }
   if (e.code === 'KeyJ' && gameState === 'playing' && (!paused || missionsOpen)) { toggleMissions(); e.preventDefault(); return; }
   if (e.code === 'KeyK' && gameState === 'playing' && (!paused || shopOpen)) { toggleShop(); e.preventDefault(); return; }
-  if (e.code === 'KeyR' && gameState === 'playing' && !paused) { player.respawn(); stats.deaths++; showToast('↻ 返回最近的安全屋顶'); }
+  if (e.code === 'KeyR' && gameState === 'playing' && !paused) respawnPlayer();
   if (e.code === 'KeyM') {
     const on = music.toggle(gameState !== 'playing');
     settings.musicOn = on;
@@ -469,7 +486,10 @@ document.addEventListener('keydown', (e) => {
   if (e.code === 'Enter' && gameState === 'menu') startGame();
   else if (e.code === 'Enter' && gameState === 'playing' && !paused && !recordsOpen) { openChat(); e.preventDefault(); }
 });
-document.addEventListener('keyup', (e) => keys.delete(e.code));
+document.addEventListener('keyup', (e) => {
+  keys.delete(e.code);
+  if (e.code === 'KeyB' && emoteFromKeyboard) ultra.toggleEmoteWheel(false);
+});
 document.addEventListener('mousemove', (e) => {
   if (document.pointerLockElement !== dom.canvas || gameState !== 'playing' || paused) return;
   const s = 0.0021 * settings.sens;
@@ -482,16 +502,24 @@ document.addEventListener('pointerlockchange', () => {
   const locked = document.pointerLockElement === dom.canvas;
   if (locked) { lockGrace = 0; return; }
   /* 刚请求/切换锁定时的短暂解锁不触发暂停（避免重开一局被误暂停） */
-  if (!locked && gameState === 'playing' && !paused && !recordsOpen && lockGrace <= 0 && !chat.open) setPaused(true);
+  if (!locked && gameState === 'playing' && !paused && !recordsOpen && !ultra.emoteOpen && lockGrace <= 0 && !chat.open) setPaused(true);
 });
-window.addEventListener('blur', () => { keys.clear(); jumpQueued = false; if (touch) touch.reset(); });
+window.addEventListener('blur', () => {
+  keys.clear();
+  jumpQueued = false;
+  touch.reset();
+  if (ultra.emoteOpen) {
+    relockAfterEmote = false;
+    ultra.toggleEmoteWheel(false);
+  }
+});
 dom.canvas.addEventListener('click', () => {
   if (touch && touch.active) return;
   if (gameState === 'playing' && !paused && !recordsOpen) requestLock();
 });
 
 function requestLock() {
-  if (touch && touch.active) return;
+  if ((touch && touch.active) || ultra.emoteOpen) return;
   lockGrace = 0.9;
   if (document.pointerLockElement !== dom.canvas && dom.canvas.requestPointerLock) {
     try {
@@ -499,6 +527,35 @@ function requestLock() {
       if (p && p.catch) p.catch(() => {});
     } catch (e) { /* ignore */ }
   }
+}
+
+function onEmoteWheelChange(open) {
+  keys.clear();
+  jumpQueued = false;
+  touch.reset();
+  if (open) {
+    relockAfterEmote = document.pointerLockElement === dom.canvas;
+    if (relockAfterEmote) {
+      lockGrace = 0.9;
+      document.exitPointerLock();
+    }
+  } else {
+    emoteFromKeyboard = false;
+    if (relockAfterEmote && gameState === 'playing' && !paused) requestLock();
+    relockAfterEmote = false;
+  }
+}
+
+function interact() {
+  if (gameState !== 'playing' || paused || ultra.emoteOpen || !player) return;
+  if (!powerRun?.interact(P)) player.queueInteract();
+}
+
+function respawnPlayer() {
+  const recovered = powerRun?.recover(P);
+  player.respawn();
+  stats.deaths++;
+  if (!recovered) showToast('↻ 返回最近的安全屋顶');
 }
 
 /* ------------------------------------------------------- 路线 / 光门 */
@@ -536,14 +593,21 @@ function addRoute(id, name, points) {
     if (points[i + 1]) {
       const q = points[i + 1];
       const midId = id + '-mid-' + i;
-      createCoin((p[0] + q[0]) / 2, Math.max(p[1], q[1]) + 0.8, (p[2] + q[2]) / 2, midId, 5);
-      /* 面包屑：沿两门连线撒金币，自动指引跑酷弧线 */
+      const midX = (p[0] + q[0]) / 2, midY = (p[1] + q[1]) / 2, midZ = (p[2] + q[2]) / 2;
+      if (createCoin(midX, midY - 1.4, midZ, midId, 5) < 0) {
+        createCoin(q[0], q[1] - 1.5, q[2], midId, 5);
+      }
+      /* 跨楼时把引路金币放在起跳与落脚侧的可站立表面。 */
       for (let bi = 1; bi <= 2; bi++) {
         const t2 = bi / 3;
         const bx = p[0] + (q[0] - p[0]) * t2;
         const bz = p[2] + (q[2] - p[2]) * t2;
-        const by = p[1] + (q[1] - p[1]) * t2 + 1.0 + Math.sin(t2 * Math.PI) * 1.6;
-        createCoin(bx, by, bz, id + '-bc-' + i + '-' + bi, 1);
+        const by = p[1] + (q[1] - p[1]) * t2 - 1.5;
+        const coinId = id + '-bc-' + i + '-' + bi;
+        if (createCoin(bx, by, bz, coinId) < 0) {
+          const anchor = bi === 1 ? p : q;
+          createCoin(anchor[0], anchor[1] - 1.5, anchor[2], coinId);
+        }
       }
     }
   }
@@ -602,42 +666,51 @@ function buildRoutes() {
   refreshGates();
 }
 
-function refreshGates() {
-  focusRoute = null;
+function routeProgress(r) {
+  return trial.active && trial.route === r ? trial.progress : r.progress;
+}
+
+function routeFocus() {
+  if (trial.active) return trial.route;
+  let focus = null;
   let bestD = Infinity;
   for (const r of routes) {
-    if (r.done) continue;
     const g = r.gates[r.progress];
+    if (!g) continue;
     const d = (g.x - P.pos.x) ** 2 + (g.z - P.pos.z) ** 2;
-    if (d < bestD) { bestD = d; focusRoute = r; }
+    if (d < bestD) { bestD = d; focus = r; }
   }
+  return focus;
+}
+
+function refreshGates() {
+  focusRoute = routeFocus();
   for (const r of routes) {
+    const progress = routeProgress(r);
     r.gates.forEach((g, i) => {
-      const isDone = r.done || i < r.progress;
-      const isNext = !r.done && i === r.progress;
+      const isDone = i < progress;
+      const isNext = i === progress;
       g.mesh.material = isDone ? gateMatDone : isNext ? gateMatNext : gateMatIdle;
     });
   }
 }
 function nextGatePos() {
-  if (focusRoute && !focusRoute.done) {
-    return focusRoute.gates[focusRoute.progress]; /* {x,y,z}，不再每帧新建 Vector3 */
-  }
-  return null;
+  return focusRoute?.gates[routeProgress(focusRoute)] ?? null;
 }
 function passGate(r) {
-  const g = r.gates[r.progress];
-  r.progress++;
+  const timed = trial.active && trial.route === r;
+  const g = r.gates[routeProgress(r)];
+  const progress = timed ? ++trial.progress : ++r.progress;
   stats.gates++;
   flowSave.gates = (flowSave.gates || 0) + 1;
   gainFlow(150, 'GATE');
   world.burst(new THREE.Vector3(g.x, g.y, g.z), 0xff5544, 24, { life: 0.7, spread: 4.2, upBias: 0.5, additive: true, size: 0.15 });
   world.burst(new THREE.Vector3(g.x, g.y, g.z), 0xffd75e, 12, { life: 0.5, spread: 3.0, upBias: 0.8, additive: true, size: 0.13 });
-  audio.gate(r.progress);
-  net.sendEvent('gate', { r: r.id, g: r.progress, t: r.gates.length });
-  if (trial.active && trial.route === r) onTrialGate(r);
-  if (r.progress >= r.gates.length) {
+  audio.gate(progress);
+  net.sendEvent('gate', { r: r.id, g: progress, t: r.gates.length });
+  if (progress >= r.gates.length && !r.done) {
     r.done = true;
+    r.progress = r.gates.length;
     completedRoutes.add(r.id);
     saveJSON('mirrorweb-routes', [...completedRoutes]);
     stats.routesDone++;
@@ -648,47 +721,46 @@ function passGate(r) {
     audio.routeDone();
     net.sendEvent('route', { r: r.id, t: 0 });
   }
+  if (timed) onTrialGate(r);
   refreshGates();
   checkAchievements();
 }
 function updateRoutes() {
   if (!routes.length) return;
-  for (const r of routes) {
-    if (r.done) continue;
-    const g = r.gates[r.progress];
+  for (const r of (trial.active ? [trial.route] : routes)) {
+    const g = r.gates[routeProgress(r)];
+    if (!g) continue;
     const dx = P.pos.x - g.x, dz = P.pos.z - g.z;
     const dy = (P.pos.y + 0.9) - g.y;
     if (dx * dx + dz * dz < 10.5 && Math.abs(dy) < 3.4) { passGate(r); break; }
   }
-  let focus = null, bestD = Infinity;
-  for (const r of routes) {
-    if (r.done) continue;
-    const g = r.gates[r.progress];
-    const d = (g.x - P.pos.x) ** 2 + (g.z - P.pos.z) ** 2;
-    if (d < bestD) { bestD = d; focus = r; }
-  }
-  focusRoute = focus;
-  for (const r of routes) {
-    for (const g of r.gates) g.beam.visible = !r.done && r === focus && g === r.gates[r.progress];
+  focusRoute = routeFocus();
+  const highlightedGate = nextGatePos();
+  if (shownGate !== highlightedGate) {
+    if (shownGate) shownGate.beam.visible = false;
+    if (highlightedGate) highlightedGate.beam.visible = true;
+    shownGate = highlightedGate;
   }
   gateMatNext.emissiveIntensity = 1.3 + Math.sin(performance.now() * 0.006) * 0.5;
   beamMat.opacity = 0.42 + Math.sin(performance.now() * 0.003) * 0.12;
 }
+let shownGate = null;
 
 /* ------------------------------------------------------- 金币 */
 function createCoin(x, y, z, id, value = 1) {
   return world.addCoin ? world.addCoin(x, y, z, id, value) : -1;
 }
 function collectWorldCoins() {
+  if (P.moveState === 'dead') return;
   const list = world.coins;
+  const radiusSquared = skillEffect.coinRadius() ** 2;
   let collected = false;
   for (let i = 0; i < list.length; i++) {
     const c = list[i];
     if (c.taken) continue;
     const dx = P.pos.x - c.x, dz = P.pos.z - c.z;
     const dy = Math.abs(P.pos.y - c.y);
-    const R = skillEffect.coinRadius();
-    if (dx * dx + dz * dz < R * R && dy < 2.9) {
+    if (dx * dx + dz * dz < radiusSquared && dy < 2.9) {
       if (world.takeCoin(i)) {
         const val = c.value || 1;
         stats.coins++;
@@ -724,19 +796,18 @@ function nearestCoinPos() {
 const trialTimes = loadJSON('mirrorweb-trials', {});
 const trial = {
   active: false, route: null, t: 0, started: false, splits: [],
-  rec: [], recTimer: 0, ghost: null, ghostSampleIdx: 0, delta: null, deltaTimer: 0,
+  progress: 0, rec: [], lastSample: null, ghost: null, delta: null, deltaTimer: 0,
   ghostVisible: false, ghostAvatar: null, ghostNames: '',
 };
 const GHOST_INTERVAL = 0.05;
 const GHOST_MAX = 6000;
-let recTimer = 0;
 
-function encodeGhost(interval, time, splits, samples) {
+function encodeGhost(time, splits, samples) {
   const nS = samples.length;
   const buf = new ArrayBuffer(16 + splits.length * 4 + nS * 10);
   const dv = new DataView(buf);
   dv.setUint16(0, 0x4D57); // 'MW'
-  dv.setUint16(2, 1);
+  dv.setUint16(2, 2);
   dv.setUint16(4, splits.length);
   dv.setUint16(6, 0);
   dv.setFloat32(8, time);
@@ -747,7 +818,7 @@ function encodeGhost(interval, time, splits, samples) {
     dv.setInt16(o, clamp(Math.round(s.x * 20), -32000, 32000)); o += 2;
     dv.setInt16(o, clamp(Math.round(s.y * 20), -32000, 32000)); o += 2;
     dv.setInt16(o, clamp(Math.round(s.z * 20), -32000, 32000)); o += 2;
-    dv.setInt16(o, clamp(Math.round(s.yaw * 1000), -32000, 32000)); o += 2;
+    dv.setInt16(o, Math.round(Math.atan2(Math.sin(s.yaw), Math.cos(s.yaw)) * 1000)); o += 2;
     dv.setUint8(o, s.state & 255); o += 1;
     dv.setUint8(o, clamp(Math.round(s.speed * 8), 0, 255)); o += 1;
   }
@@ -765,10 +836,13 @@ function decodeGhost(str) {
     const bytes = new Uint8Array(bin.length);
     for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
     const dv = new DataView(bytes.buffer);
-    if (dv.getUint16(0) !== 0x4D57) return null;
+    if (dv.byteLength < 16 || dv.getUint16(0) !== 0x4D57) return null;
+    const version = dv.getUint16(2);
+    if (version !== 1 && version !== 2) return null;
     const nSplits = dv.getUint16(4);
     const time = dv.getFloat32(8);
     const n = dv.getUint32(12);
+    if (!Number.isFinite(time) || time < 0 || n > GHOST_MAX || dv.byteLength !== 16 + nSplits * 4 + n * 10) return null;
     let o = 16;
     const splits = [];
     for (let i = 0; i < nSplits; i++) { splits.push(dv.getFloat32(o)); o += 4; }
@@ -782,19 +856,26 @@ function decodeGhost(str) {
       states[i] = dv.getUint8(o); o += 1;
       speeds[i] = dv.getUint8(o) / 8; o += 1;
     }
-    return { time, splits, xs, ys, zs, yaws, states, speeds, interval: GHOST_INTERVAL, count: n };
+    const interval = version === 1 && n > 0 && n < GHOST_MAX && time > 0 ? time / n : GHOST_INTERVAL;
+    return { time, splits, xs, ys, zs, yaws, states, speeds, interval, count: n };
   } catch (e) { return null; }
 }
 function loadGhost(routeId) {
-  const raw = localStorage.getItem(`mirrorweb-ghost-${routeId}`);
-  return raw ? decodeGhost(raw) : null;
+  try {
+    const raw = localStorage.getItem(`mirrorweb-ghost-${routeId}`);
+    const ghost = raw ? decodeGhost(raw) : null;
+    return ghost && Math.abs(ghost.time - trialTimes[routeId]?.time) < 0.001 ? ghost : null;
+  } catch { return null; }
 }
 
 function toggleTrial() {
+  if (powerRun?.active) { showToast('请先完成城市复电'); return; }
   if (trial.active) { cancelTrial(); return; }
-  const route = focusRoute && !focusRoute.done ? focusRoute : routes.find((r) => !r.done);
-  if (!route) { showToast('✦ 所有路线已完成 · 自由跑酷', 2200); return; }
-  startTrial(route);
+  const route = focusRoute || routes.reduce((nearest, r) => {
+    const distance = (r.start.x - P.pos.x) ** 2 + (r.start.z - P.pos.z) ** 2;
+    return !nearest || distance < nearest.distance ? { route: r, distance } : nearest;
+  }, null)?.route;
+  if (route) startTrial(route);
 }
 function startTrial(route) {
   trial.active = true;
@@ -803,14 +884,14 @@ function startTrial(route) {
   trial.started = false;
   trial.splits = [];
   trial.rec = [];
-  trial.recTimer = 0;
+  trial.progress = 0;
+  trial.lastSample = null;
   trial.delta = null;
-  route.progress = 0;
+  trial.deltaTimer = 0;
   refreshGates();
   const s = route.start;
   player.teleport(s.x, s.y, s.z, s.yaw);
   trial.ghost = loadGhost(route.id);
-  trial.ghostSampleIdx = 0;
   if (trial.ghost && !trial.ghostAvatar) trial.ghostAvatar = makeAvatar('', 0x6fe8ff, true);
   if (trial.ghostAvatar) { trial.ghostAvatar.visible = false; scene.add(trial.ghostAvatar); }
   dom.trial.classList.add('show');
@@ -827,6 +908,7 @@ function cancelTrial(quiet = false) {
   trial.ghost = null;
   dom.trial.classList.remove('show');
   if (trial.ghostAvatar) trial.ghostAvatar.visible = false;
+  refreshGates();
   if (!quiet) showToast('⏹ 已取消计时挑战', 1500);
 }
 function playTrialSound(start) {
@@ -834,15 +916,15 @@ function playTrialSound(start) {
 }
 function onTrialGate(r) {
   if (!trial.active || trial.route !== r) return;
-  const idx = r.progress - 1;
+  const idx = trial.progress - 1;
   if (idx === 0 && !trial.started) {
     trial.started = true;
     trial.t = 0;
     trial.splits = [0];
-    trial.rec = [];
+    trial.lastSample = ghostPose();
+    trial.rec = [trial.lastSample];
     playTrialSound(true);
     if (trial.ghost) {
-      trial.ghostSampleIdx = 0;
       if (trial.ghostAvatar) trial.ghostAvatar.visible = true;
     }
     return;
@@ -856,7 +938,7 @@ function onTrialGate(r) {
       dom.trialDelta.textContent = `Δ ${sign}${Math.abs(trial.delta).toFixed(2)}s`;
       dom.trialDelta.style.color = trial.delta <= 0 ? '#7dffb0' : '#ff8f7a';
     }
-    if (r.progress >= r.gates.length) finishTrial(r);
+    if (trial.progress >= r.gates.length) finishTrial(r);
   }
 }
 function finishTrial(route) {
@@ -868,7 +950,7 @@ function finishTrial(route) {
   if (!prev || time < prev.time) {
     const samples = trial.rec.slice(0, GHOST_MAX);
     try {
-      localStorage.setItem(`mirrorweb-ghost-${route.id}`, encodeGhost(GHOST_INTERVAL, time, trial.splits, samples));
+      localStorage.setItem(`mirrorweb-ghost-${route.id}`, encodeGhost(time, trial.splits, samples));
     } catch (e) { /* quota */ }
     trialTimes[route.id] = { time, date: Date.now() };
     saveJSON('mirrorweb-trials', trialTimes);
@@ -892,23 +974,34 @@ function finishTrial(route) {
   net.sendEvent('trial', { r: route.id, t: time, pb: newRecord });
   checkAchievements();
 }
+function ghostPose() {
+  return {
+    x: P.pos.x, y: P.pos.y, z: P.pos.z, yaw: P.yaw,
+    state: stateCode(P.moveState), speed: Math.hypot(P.vel.x, P.vel.z),
+  };
+}
+
 function updateTrial(dt) {
   if (!trial.active) return;
   if (trial.started) {
+    const previousTime = trial.t;
     trial.t += dt;
-    recTimer += dt;
-    if (recTimer >= GHOST_INTERVAL) {
-      recTimer = 0;
-      if (trial.rec.length < GHOST_MAX) {
-        trial.rec.push({
-          x: P.pos.x, y: P.pos.y, z: P.pos.z, yaw: P.yaw,
-          state: stateCode(P.moveState), speed: Math.hypot(P.vel.x, P.vel.z),
-        });
-      }
+    const previous = trial.lastSample;
+    const current = ghostPose();
+    const deltaYaw = Math.atan2(Math.sin(current.yaw - previous.yaw), Math.cos(current.yaw - previous.yaw));
+    for (let t = trial.rec.length * GHOST_INTERVAL;
+      trial.rec.length < GHOST_MAX && t <= trial.t + 1e-8; t += GHOST_INTERVAL) {
+      const f = clamp((t - previousTime) / dt, 0, 1);
+      trial.rec.push({
+        x: lerp(previous.x, current.x, f), y: lerp(previous.y, current.y, f), z: lerp(previous.z, current.z, f),
+        yaw: previous.yaw + deltaYaw * f, state: f < 0.5 ? previous.state : current.state,
+        speed: lerp(previous.speed, current.speed, f),
+      });
     }
+    trial.lastSample = current;
   }
   dom.trialTime.textContent = fmtTime(trial.t);
-  dom.trialGates.textContent = trial.route ? `${trial.route.progress}/${trial.route.gates.length}` : '';
+  dom.trialGates.textContent = `${trial.progress}/${trial.route.gates.length}`;
   if (trial.deltaTimer > 0) {
     trial.deltaTimer -= dt;
     if (trial.deltaTimer <= 0) {
@@ -917,22 +1010,24 @@ function updateTrial(dt) {
       dom.trialDelta.style.color = '#8fd8ff';
     }
   }
-  updateGhostAvatar(dt);
+  updateGhostAvatar();
 }
 
-function updateGhostAvatar(dt) {
+function updateGhostAvatar() {
   const gh = trial.ghost;
   const av = trial.ghostAvatar;
-  if (!gh || !av || !trial.started || !settings.ghost) { if (av) av.visible = false; return; }
-  const idxF = trial.t / gh.interval;
+  if (!gh?.count || !av || !trial.started || !settings.ghost
+    || trial.t > Math.min(gh.time, gh.count * gh.interval)) { if (av) av.visible = false; return; }
+  const idxF = Math.min(trial.t / gh.interval, gh.count - 1);
   const i0 = Math.floor(idxF);
-  if (i0 >= gh.count - 1) { av.visible = false; return; }
+  const i1 = Math.min(i0 + 1, gh.count - 1);
   av.visible = true;
   const f = idxF - i0;
-  const x = lerp(gh.xs[i0], gh.xs[i0 + 1], f);
-  const y = lerp(gh.ys[i0], gh.ys[i0 + 1], f);
-  const z = lerp(gh.zs[i0], gh.zs[i0 + 1], f);
-  const yaw = lerp(gh.yaws[i0], gh.yaws[i0 + 1], f);
+  const x = lerp(gh.xs[i0], gh.xs[i1], f);
+  const y = lerp(gh.ys[i0], gh.ys[i1], f);
+  const z = lerp(gh.zs[i0], gh.zs[i1], f);
+  const yawDelta = gh.yaws[i1] - gh.yaws[i0];
+  const yaw = gh.yaws[i0] + f * Math.atan2(Math.sin(yawDelta), Math.cos(yawDelta));
   av.position.set(x, y, z);
   av.rotation.y = yaw;
   poseAvatar(av, gh.states[i0], gh.speeds[i0], performance.now() * 0.012);
@@ -1469,11 +1564,14 @@ function updateCamera(dt) {
   P.fov = damp(P.fov, fovTarget, 9, dt);
   if (Math.abs(camera.fov - P.fov) > 0.01) { camera.fov = P.fov; camera.updateProjectionMatrix(); }
 
-  if (P.moveState === 'roll') P.rollAnim = damp(P.rollAnim, 0, 10, dt);
   P.roll = damp(P.roll, 0, 6, dt);
+  const tuck = P.moveState === 'roll' ? clamp(P.stateTime / PHYS.ROLL_DURATION, 0, 1) : 0;
+  const rollMotion = Math.min(1, settings.headBob ?? 1) * (touch.active ? 0.7 : 1);
+  const rollDip = Math.sin(Math.PI * tuck) ** 2 * rollMotion;
+  const rollPitch = -0.88 * Math.sin(Math.PI * tuck) * (1 - tuck) * rollMotion;
 
   const r = _camRight.set(Math.cos(P.yaw), 0, -Math.sin(P.yaw));
-  camera.position.set(P.pos.x, P.pos.y + P.eye + P.landDip, P.pos.z);
+  camera.position.set(P.pos.x, P.pos.y + P.eye + P.landDip - rollDip * 0.43, P.pos.z);
   camera.position.addScaledVector(r, P.bobX);
   camera.position.y += P.bobY;
 
@@ -1499,7 +1597,7 @@ function updateCamera(dt) {
   }
   P.trauma = Math.max(0, P.trauma - dt * 1.5);
   camera.rotation.set(
-    P.pitch + CAMFX.pitch + CAMFX.airPitch + shPitch,
+    clamp(P.pitch + CAMFX.pitch + CAMFX.airPitch + rollPitch + shPitch, -1.55, 1.55),
     P.yaw,
     P.roll + P.rollAnim + CAMFX.roll + shRoll,
     'YXZ'
@@ -1567,7 +1665,7 @@ function updateHUD(dt) {
       dom.levelNum.textContent = String(profile.level);
       dom.flowNum.textContent = String(flow.score);
       dom.routeCount.textContent = routes.length
-        ? `${completedRoutes.size}/${routes.length} · ${focusRoute && !focusRoute.done ? `GATE ${focusRoute.progress + 1}/${focusRoute.gates.length}` : 'ALL CLEAR'}`
+        ? `${completedRoutes.size}/${routes.length} · ${nextGatePos() ? `GATE ${routeProgress(focusRoute) + 1}/${focusRoute.gates.length}` : 'ALL CLEAR'}`
         : '—';
       refreshNetCount();
     }
@@ -1616,15 +1714,18 @@ function updateHUD(dt) {
   const isTouch = !!(touch && touch.active);
   const canZip = !!(zipNear && zdd < 2.8 && P.grounded && P.pos.y > (zipEnd === 'to' ? zipNear.to.y : zipNear.from.y) - 4);
   const canPipe = !!(nearest && nd < 1.4 && P.grounded && P.pos.y < nearest.topY - 0.5);
+  const canPower = powerRun?.inRange(P);
   if (touch) {
     touch.updateContext({
-      canInteract: canZip || canPipe,
+      canInteract: canZip || canPipe || canPower,
       canMelee: meleeNear < 4.2,
       inTrial: trial.active,
       needMissionDot: !(missions && missions.active),
     });
   }
-  if (meleeNear < 3.0) prompt = isTouch ? '点击 <b>缴械</b> · 近战反击（反应时间）' : '<b>F</b> 近战 · 缴械（反应时间）';
+  if (powerRun?.charging) prompt = '保持站位 · 正在接通供电';
+  else if (canPower) prompt = isTouch ? '点击 <b>互动</b> 接通节点' : '<b>E</b> 接通节点';
+  else if (meleeNear < 3.0) prompt = isTouch ? '点击 <b>缴械</b> · 近战反击（反应时间）' : '<b>F</b> 近战 · 缴械（反应时间）';
   else if (zipNear && zipEnd === 'to' && zdd < 2.8 && P.grounded && P.pos.y > zipNear.to.y - 4) {
     prompt = isTouch ? '点击 <b>互动</b> 抓滑索 · 上推摇杆上爬' : '<b>E</b> 抓住滑索 · 按住 <b>W</b> 上爬';
   }
@@ -1668,7 +1769,7 @@ function updateHUD(dt) {
   camera.updateMatrixWorld();
   camera.matrixWorldInverse.copy(camera.matrixWorld).invert();
   const target = nearestCoinPos();
-  const gateTarget = nextGatePos();
+  const gateTarget = powerRun?.active ? null : nextGatePos();
   updateMarker(dom.marker, target, 30);
   updateMarker(dom.marker2, gateTarget, 30);
   updateRunnerMarker();
@@ -1734,10 +1835,8 @@ function updateRunnerMarker() {
 }
 function updateMissionMarker() {
   const el = dom.marker3;
-  const m = missions && missions.active;
-  if (!m || !P || gameState !== 'playing') { el.style.display = 'none'; return; }
-  const st = m.stages[m.stage];
-  if (!st) { el.style.display = 'none'; return; }
+  const st = missionTarget();
+  if (!st || !P || gameState !== 'playing') { el.style.display = 'none'; return; }
   _missionV.set(st.x, st.y, st.z).project(camera);
   if (_missionV.z >= 1) { el.style.display = 'none'; return; }
   const cx = (_missionV.x * 0.5 + 0.5) * window.innerWidth;
@@ -1747,6 +1846,9 @@ function updateMissionMarker() {
   el.style.top = clamp(cy, 30, window.innerHeight - 30) + 'px';
   const ang = Math.atan2(cy - window.innerHeight / 2, cx - window.innerWidth / 2) + Math.PI / 4;
   el.firstElementChild.style.transform = 'rotate(' + ang + 'rad)';
+}
+function missionTarget() {
+  return powerRun?.target ?? missions?.active?.stages[missions.active.stage] ?? null;
 }
 function updateMarker(el, target, margin) {
   if (!target || gameState !== 'playing') { el.classList.remove('show'); return; }
@@ -2002,10 +2104,11 @@ function renderRecords() {
     const ok = unlockedAch.has(a.id);
     return `<div class="ach ${ok ? 'unlocked' : ''}"><div class="ico">${a.icon}</div><div><b>${a.name}</b><span>${a.desc}</span></div></div>`;
   }).join('');
-  dom.trialList.innerHTML = routes.map((r) => {
+  dom.trialList.innerHTML = routes.map((r, index) => {
     const t = trialTimes[r.id];
     const done = completedRoutes.has(r.id);
-    return `<div class="stat-line"><span>${done ? '✓ ' : ''}${r.name}</span><b>${t ? fmtTime(t.time) : '—'}</b></div>`;
+    const replay = gameState === 'playing' && !powerRun?.active ? ` <button type="button" class="btn small ghost" data-trial-route="${index}">挑战</button>` : '';
+    return `<div class="stat-line"><span>${done ? '✓ ' : ''}${r.name}</span><b>${t ? fmtTime(t.time) : '—'}${replay}</b></div>`;
   }).join('');
   renderLeaderboard();
 }
@@ -2042,9 +2145,18 @@ function startGame() {
   if (settings.net && net.status !== 'online' && net.status !== 'local') {
     net.connect(settings.room, settings.name || dom.nick.value);
   }
+  if (ultra.mode === 'power') {
+    if (shownGate) shownGate.beam.visible = false;
+    shownGate = null;
+    missions.marker.group.visible = false;
+    missions.hud.show = false;
+    powerRun.start();
+  }
+  else if (ultra.mode !== 'freerun') ultra.setGameMode(ultra.mode);
   requestLock();
 }
 function resetRun() {
+  powerRun?.cancel();
   player.reset();
   Object.assign(stats, {
     jumps: 0, deaths: 0, maxSpeed: 0, distance: 0, airTimeTotal: 0,
@@ -2065,6 +2177,7 @@ function resetRun() {
   );
 }
 function quitToMenu() {
+  powerRun?.cancel();
   setPaused(false);
   missionsOpen = false;
   shopOpen = false;
@@ -2079,10 +2192,16 @@ function quitToMenu() {
   if (document.pointerLockElement === dom.canvas) document.exitPointerLock();
   music.menuMode = true;
   music.setIntensity(0.28);
-  if (music.on) music.next(true);
+  if (music.on && !music.advanced) music.next(true);
 }
 
 dom.btnStart.addEventListener('click', startGame);
+for (const id of ['btn-start-power', 'btn-pause-power']) {
+  $(id).addEventListener('click', () => {
+    ultra.setGameMode('power');
+    startGame();
+  });
+}
 dom.btnResume.addEventListener('click', () => setPaused(false));
 if (dom.btnPauseX) dom.btnPauseX.addEventListener('click', () => setPaused(false));
 dom.btnRestart.addEventListener('click', () => { setPaused(false); startGame(); });
@@ -2091,10 +2210,17 @@ dom.btnAgain.addEventListener('click', () => { dom.finish.classList.add('hidden'
 if (dom.btnFinishContinue) {
   dom.btnFinishContinue.addEventListener('click', () => {
     dom.finish.classList.add('hidden');
+    if (ultra.mode === 'power' && !powerRun.active) ultra.setGameMode('freerun');
     setPaused(false);
   });
 }
 dom.btnRecordsClose.addEventListener('click', () => toggleRecords(false));
+dom.trialList.addEventListener('click', (event) => {
+  const button = event.target.closest('[data-trial-route]');
+  if (!button || gameState !== 'playing' || powerRun?.active) return;
+  toggleRecords(false);
+  startTrial(routes[Number(button.dataset.trialRoute)]);
+});
 if (dom.btnRecordsX) dom.btnRecordsX.addEventListener('click', () => toggleRecords(false));
 dom.records.addEventListener('click', (e) => { if (e.target === dom.records) toggleRecords(false); });
 dom.pause.addEventListener('click', (e) => { if (e.target === dom.pause) setPaused(false); });
@@ -2109,7 +2235,7 @@ dom.shopPanel.addEventListener('click', (e) => { if (e.target === dom.shopPanel)
 if (dom.btnPauseRespawn) {
   dom.btnPauseRespawn.addEventListener('click', () => {
     setPaused(false);
-    if (player) { player.respawn(); stats.deaths++; showToast('↻ 返回最近的安全屋顶'); }
+    if (player) respawnPlayer();
   });
 }
 if (dom.btnPauseLight) {
@@ -2175,13 +2301,19 @@ if (dom.chkAutoSprint) {
 }
 
 music.onChange = (tr) => {
-  dom.musicTrack.textContent = `${tr.name} · ${tr.mood}`;
+  dom.musicTrack.textContent = tr ? `${tr.name} · ${tr.mood || '进阶音乐'}` : 'BGM OFF';
+  dom.musicLabel.classList.toggle('off', !tr);
+  dom.btnPauseMusic.textContent = music.on ? '♪ 音乐：开' : '♪ 音乐：关';
   renderTrackList();
 };
+music.onPlaybackError = (message) => {
+  dom.musicTrack.textContent = message;
+  showToast(message, 3200);
+};
 function renderTrackList() {
-  dom.trackList.innerHTML = TRACK_CATALOG.map((t, i) => `
-    <div class="track ${i === music.trackIndex ? 'playing' : ''}" data-track="${i}" title="点击播放 · ${t.mood} · ${t.bpm} BPM">
-      <span>${i + 1}. ${t.name}</span><span>${t.mood} · ${t.bpm}</span>
+  dom.trackList.innerHTML = music.activeCatalog.map((t, i) => `
+    <div class="track ${i === music.activeIndex ? 'playing' : ''}" data-track="${i}" title="点击播放">
+      <span>${i + 1}. ${t.name}</span><span>${t.format || `${t.mood} · ${t.bpm} BPM`}</span>
     </div>`).join('');
   dom.trackList.querySelectorAll('.track').forEach((el) => {
     el.addEventListener('click', () => {
@@ -2244,7 +2376,7 @@ function setQuality(q) {
 /* ------------------------------------------------------- 主循环 */
 let musicMeterTimer = 0;
 let achAcc = 0;
-function updateGame(dt) {
+function updateGame(dt, elapsed = dt) {
   if (!runStarted && (getMoveInput().len > 0 || jumpQueued)) runStarted = true;
   if (world && world.physStats) {
     world.physStats.queries = 0;
@@ -2277,8 +2409,12 @@ function updateGame(dt) {
 
   world.updateCoins(dt, P.pos);
   collectWorldCoins();
-  updateRoutes();
-  updateTrial(dt);
+  const restoringPower = powerRun?.active;
+  if (restoringPower) powerRun.update(elapsed, P);
+  else {
+    updateTrial(elapsed);
+    updateRoutes();
+  }
   if (combat) {
     const alarmNow = combat.alarm > 0;
     if (alarmNow !== _alarmWas) {
@@ -2287,7 +2423,7 @@ function updateGame(dt) {
     }
     combat.update(simDt, P);
   }
-  if (missions) { missions.update(dt, P); missions.updateFx(dt, performance.now() * 0.001); }
+  if (missions && !restoringPower) { missions.update(elapsed, P); missions.updateFx(dt, performance.now() * 0.001); }
   if (flow.timer > 0) {
     flow.timer -= dt;
     if (flow.timer <= 0) bankFlow();
@@ -2297,7 +2433,7 @@ function updateGame(dt) {
   updateCamera(dt);
   updateRunnerVision(dt);
   updateSpeedFx(dt);
-  updateHUD(dt);
+  updateHUD(elapsed);
   audio.updateWind(hs, !P.grounded);
   if (combat) audio.updateHeartbeat(dt, combat.hp);
   world.updateBursts(dt);
@@ -2343,19 +2479,22 @@ function render() {
 }
 
 let lastTime = performance.now();
+document.addEventListener('visibilitychange', () => { lastTime = performance.now(); });
 function loop(now) {
   requestAnimationFrame(loop);
-  let dt = Math.min((now - lastTime) / 1000, 0.05);
+  const elapsed = Math.max(0, (now - lastTime) / 1000);
   lastTime = now;
+  if (document.hidden || elapsed === 0) return;
+  const dt = Math.min(elapsed, 0.05);
   if (lockGrace > 0) lockGrace -= dt;
   if (touch) {
     const finishOpen = !dom.finish.classList.contains('hidden');
-    touch.setGameplayVisible(gameState === 'playing' && !paused && !anyPanelOpen() && !chat.open && !finishOpen);
+    touch.setGameplayVisible(gameState === 'playing' && !paused && !anyPanelOpen() && !chat.open && !ultra.emoteOpen && !finishOpen);
   }
-  const simDt = (gameState === 'playing' && !paused) ? dt : 0;
+  const simDt = (gameState === 'playing' && !paused && !ultra.emoteOpen) ? dt : 0;
   if (simDt > 0) {
     arms.visible = true;
-    updateGame(simDt);
+    updateGame(simDt, elapsed);
   } else if (gameState === 'menu') {
     updateAttract(dt);
   } else {
@@ -2365,7 +2504,7 @@ function loop(now) {
   }
   if (gameState !== 'menu') updateArms(dt, now * 0.001);
   music.update(dt);
-  if (typeof ultra !== 'undefined' && ultra) ultra.update(dt, gameState === 'playing' && !paused);
+  ultra.update(dt, gameState === 'playing' && !paused && !ultra.emoteOpen, elapsed);
   const pulse = 0.5 + Math.sin(now * 0.004) * 0.12;
   for (const m of world.pulseMats) {
     if (m.emissiveIntensity === undefined) continue;
@@ -2373,6 +2512,7 @@ function loop(now) {
   }
   /* 图形管线：阴影跟随玩家 · 太阳视觉 · 大气/调色 uniform */
   gfx.update(dt, {
+    frameTime: elapsed,
     P: gameState === 'playing' ? P : null,
     speed: P ? Math.hypot(P.vel.x, P.vel.z) : 0,
     damage: P ? clamp(P.damageFlash * 0.8 + P.trauma * 0.1, 0, 0.9) : 0,
@@ -2421,6 +2561,11 @@ scene.traverse((o) => {
 });
   /* 重建玩家（真实世界） */
   player = createPlayer(world, hooks);
+  powerRun = new PowerRun(world.powerCourse, {
+    teleport: (...position) => player.teleport(...position),
+    onToast: showToast,
+    onFinish: showFinishCard,
+  });
   P = player.P;
   P.fov = settings.fov;
   P.height = PHYS.PLAYER_HEIGHT;
@@ -2470,7 +2615,7 @@ scene.traverse((o) => {
   await nextFrame();
   buildRoutes();
   /* 高空数据芯片：地标与最高楼顶的稀有收集品（10 信用点 / 枚） */
-  const chips = [[138, 119.6, -184], [60, 15.7, -157], [-184, 0.8, 138], [93.5, 23.0, 0], [50, 16.0, -160], [150, 60, -150]];
+  const chips = [[138, 119.6, -184], [60, 15.7, -157], [-136, 15.65, 120.4], [93.5, 23.0, 0], [50, 16.0, -160], [150, 60, -150]];
   const tall = world.openCity.buildings.slice().sort((a, b) => b.top - a.top);
   for (let i = 0; i < tall.length && chips.length < 16; i++) {
     const b = tall[i];
@@ -2478,13 +2623,13 @@ scene.traverse((o) => {
     chips.push([b.cx, b.top + 1.6, b.cz]);
   }
   for (let i = 0; i < chips.length; i++) createCoin(chips[i][0], chips[i][1], chips[i][2], 'data-' + i, 10);
-  world.syncCoins();
   /* 恢复金币收集状态（含路线中段金币） */
   let owned = 0;
   for (let i = 0; i < world.coins.length; i++) {
     if (collectedCoinIds.has(world.coins[i].id)) { world.coins[i].taken = true; owned++; }
   }
   world.syncCoins();
+  world.generationStats.coins = world.coins.length;
   stats.coins = owned;
   setLoading(86, '校准音乐引擎…');
   await nextFrame();
@@ -2506,6 +2651,7 @@ boot();
 
 /* Ultra Edition 系统初始化 */
 const ultra = new UltraSystem({
+  isPlaying: () => gameState === 'playing',
   getPlayer: () => P,
   getWorld: () => world,
   getScene: () => scene,
@@ -2513,8 +2659,8 @@ const ultra = new UltraSystem({
   getCombat: () => combat,
   getGfx: () => gfx,
   getRoutes: () => routes,
-  getNextGate: () => nextGatePos(),
-  getMissionTarget: () => (missions && missions.targetPos ? missions.targetPos : null),
+  getNextGate: () => powerRun?.active ? null : nextGatePos(),
+  getMissionTarget: missionTarget,
   applyTimePreset: (id) => applyTimePreset(id, true),
   applyColorProfile: (p) => { if (gfx && gfx.setColorProfile) gfx.setColorProfile(p); },
   applyTouchPrefs: () => { if (touch && touch.applyVisualPrefs) touch.applyVisualPrefs(); },
@@ -2528,23 +2674,24 @@ const ultra = new UltraSystem({
     net.sendEvent('chat', { m: text });
     closeChat();
   },
-  teleport: (x, y, z, yaw) => { if (player) player.teleport(x, y, z, yaw); },
+  teleport: (x, y, z, yaw) => {
+    if (powerRun?.active) { showToast('城市复电进行中 · 可使用检查点回撤'); return false; }
+    player.teleport(x, y, z, yaw);
+    return true;
+  },
   startRaceRoute: (rIdx) => {
+    if (powerRun?.active) return;
     const r = routes[rIdx] || routes[0];
     if (!r) return;
-    if (r.gates && r.gates[0]) {
-      const g0 = r.gates[0];
-      player.teleport(g0.x - 4, g0.y + 1, g0.z, 0);
-    }
     startTrial(r);
   },
   setPaused: (v) => setPaused(v),
   onModalChange: () => syncPanelPause(),
-  onProfileImported: () => { applySkin(); renderShop(); renderRecords(); },
+  onEmoteWheelChange,
   applyLook: (dyaw, dpitch) => { if (P) { P.yaw -= dyaw; P.pitch = clamp(P.pitch - dpitch, -1.45, 1.45); } },
   onJump: () => { if (player) player.queueJump(); },
   onMelee: () => tryMelee(),
-  onInteract: () => { if (player) player.queueInteract(); },
+  onInteract: () => interact(),
   onDash: () => { if (player) player.triggerDash(); },
   onPause: () => togglePause(),
 });
@@ -2565,10 +2712,10 @@ window.__MIRROR = {
   },
   applyTimePreset, setQuality, toggleMissions, toggleShop,
   missionAccept: (i) => missions && missions.accept(i),
-  get world() { return world; }, startGame, respawn: () => player.respawn(),
+  get world() { return world; }, get powerRun() { return powerRun; }, startGame, respawn: respawnPlayer,
   state: () => gameState, isPaused: () => paused,
   teleport: (x, y, z, yaw = 0) => player.teleport(x, y, z, yaw),
-  queueInteract: () => player.queueInteract(),
+  queueInteract: interact,
   snap: () => gfx.snap(),
   trialTimes,
 };

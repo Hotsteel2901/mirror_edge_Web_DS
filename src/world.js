@@ -52,6 +52,9 @@ export class SpatialHash {
 /* 合批用的临时对象（避免每次调用都分配 Matrix4 / Euler） */
 const _bMat = new THREE.Matrix4();
 const _bEuler = new THREE.Euler();
+const _bUp = new THREE.Vector3(0, 1, 0);
+const _bDelta = new THREE.Vector3();
+const _bTurn = new THREE.Quaternion();
 
 class Batcher {
   constructor(scene) {
@@ -84,6 +87,14 @@ class Batcher {
     _bMat.makeRotationFromEuler(_bEuler.set(rx, ry, 0, 'YXZ'));
     _bMat.setPosition(x, y, z);
     this.add(new THREE.PlaneGeometry(w, h), mat, _bMat);
+  }
+  strut(ax, ay, az, bx, by, bz, thickness, mat) {
+    _bDelta.set(bx - ax, by - ay, bz - az);
+    const length = _bDelta.length();
+    _bTurn.setFromUnitVectors(_bUp, _bDelta.divideScalar(length));
+    _bMat.makeRotationFromQuaternion(_bTurn);
+    _bMat.setPosition((ax + bx) / 2, (ay + by) / 2, (az + bz) / 2);
+    this.add(new THREE.BoxGeometry(thickness, length, thickness), mat, _bMat);
   }
   flush(shadows = true) {
     for (const [mat, geos] of this.groups) {
@@ -659,7 +670,7 @@ export async function buildWorld(scene, progress = () => {}) {
     districts: [],
     openCity: { buildings: [] },
     coins: [],
-    coinMesh: null,
+    coinMeshes: [],
     bursts: [],
     spawnPoint: { x: 1.5, y: 18.04, z: 0, yaw: -Math.PI / 2 },
     quality: 'high',
@@ -674,7 +685,8 @@ export async function buildWorld(scene, progress = () => {}) {
   function setCoinInstance(i, x, y, z, spin) {
     if (spin === null) _coinM.copy(_coinZeroM);
     else { _coinM.makeRotationY(spin); _coinM.setPosition(x, y, z); }
-    world.coinMesh.setMatrixAt(i, _coinM);
+    const { mesh, slot } = world.coins[i];
+    mesh.setMatrixAt(slot, _coinM);
   }
 
   /* ---------------------------------------------------------- 材质 */
@@ -1133,11 +1145,14 @@ export async function buildWorld(scene, progress = () => {}) {
     const ph = 0.85, pt = 0.22, py = top + ph / 2;
     batcher.box(x1 - x0, ph, pt, (x0 + x1) / 2, py, z0, whiteMat);
     batcher.box(x1 - x0, ph, pt, (x0 + x1) / 2, py, z1, whiteMat);
-    batcher.box(pt, ph, z1 - z0, x0, py, (z0 + z1) / 2, whiteMat);
     batcher.box(pt, ph, z1 - z0, x1, py, (z0 + z1) / 2, whiteMat);
     addCollider(x0, x1, top, top + ph, z0 - pt / 2, z0 + pt / 2, 'solid', { surface: 'concrete', name: 'parapet' });
     addCollider(x0, x1, top, top + ph, z1 - pt / 2, z1 + pt / 2, 'solid', { surface: 'concrete', name: 'parapet' });
-    addCollider(x0 - pt / 2, x0 + pt / 2, top, top + ph, z0, z1, 'solid', { surface: 'concrete', name: 'parapet' });
+    const westSegments = opts.westOpening ? [[z0, opts.westOpening[0]], [opts.westOpening[1], z1]] : [[z0, z1]];
+    for (const [from, to] of westSegments) {
+      batcher.box(pt, ph, to - from, x0, py, (from + to) / 2, whiteMat);
+      addCollider(x0 - pt / 2, x0 + pt / 2, top, top + ph, from, to, 'solid', { surface: 'concrete', name: 'parapet' });
+    }
     addCollider(x1 - pt / 2, x1 + pt / 2, top, top + ph, z0, z1, 'solid', { surface: 'concrete', name: 'parapet' });
     return mesh;
   }
@@ -1250,14 +1265,105 @@ export async function buildWorld(scene, progress = () => {}) {
     return hit ? fromY - hit.t : null;
   };
 
+  const floorMin = new THREE.Vector3(), floorMax = new THREE.Vector3();
+  const floorObstacles = [];
+  const footingRadius = PHYS.PLAYER_RADIUS + 0.08;
+  function walkableFloor(x, z, expectedY, tolerance) {
+    const fromY = expectedY + tolerance + 0.05;
+    _rdOrigin.set(x, fromY, z);
+    const hit = world.rayCast(_rdOrigin, _downDir, 2 * tolerance + 0.1);
+    if (!hit || hit.normal.y < 0.99) return null;
+    const floor = hit.box;
+    if (floor.kind === 'bounce' || floor.kind === 'boost') return null;
+    if (x - footingRadius < floor.min.x || x + footingRadius > floor.max.x
+      || z - footingRadius < floor.min.z || z + footingRadius > floor.max.z) return null;
+    const y = floor.max.y;
+    world.queryAABB(
+      floorMin.set(x - footingRadius, y + 0.02, z - footingRadius),
+      floorMax.set(x + footingRadius, y + PHYS.PLAYER_HEIGHT + 0.06, z + footingRadius),
+      floorObstacles,
+    );
+    return floorObstacles.length === 0 ? y : null;
+  }
+  const floorDirections = Array.from({ length: 8 }, (_, i) => {
+    const a = i * Math.PI / 4;
+    return [Math.cos(a), Math.sin(a)];
+  });
+  world.findLanding = (x, y, z, radius = 8, tolerance = 2.6) => {
+    const makeLanding = (px, pz) => {
+      const floor = walkableFloor(px, pz, y, tolerance);
+      return floor === null ? null : [px, floor + 0.06, pz];
+    };
+    const exact = makeLanding(x, z);
+    if (exact) return exact;
+    for (let r = 1; r <= radius; r += 1) {
+      for (const [dx, dz] of floorDirections) {
+        const spot = makeLanding(x + dx * r, z + dz * r);
+        if (spot) return spot;
+      }
+    }
+    return null;
+  };
+  function findCoinPosition(x, y, z, radius) {
+    const expectedY = y - 1.05;
+    function candidate(px, pz) {
+      const floor = walkableFloor(px, pz, expectedY, 2.6);
+      if (floor === null || floor <= PHYS.STREET_Y) return null;
+      // 至少有一条可站立走入的路径，避免金币落在孤立道具顶面。
+      if (!floorDirections.some(([dx, dz]) =>
+        walkableFloor(px + dx * 0.7, pz + dz * 0.7, floor, PHYS.AUTO_STEP_MAX) !== null
+        && walkableFloor(px + dx * 1.4, pz + dz * 1.4, floor, PHYS.AUTO_STEP_MAX) !== null)) return null;
+      if (world.coins.some((c) => Math.abs(c.y - floor - 1.05) < 1.6
+        && (c.x - px) ** 2 + (c.z - pz) ** 2 < 1.35 ** 2)) return null;
+      return { x: px, y: floor + 1.05, z: pz };
+    }
+    const exact = candidate(x, z);
+    if (exact) return exact;
+    for (let r = 1.4; r <= radius; r += 1.4) {
+      for (const [dx, dz] of floorDirections) {
+        const spot = candidate(x + dx * r, z + dz * r);
+        if (spot) return spot;
+      }
+    }
+    return null;
+  }
+
   function buildTutorial() {
-    addTutorialBuilding(-8, 20, -9, 9, 18, { name: 'A' });
+    addTutorialBuilding(-8, 20, -9, 9, 18, { name: 'A', westOpening: [-8.65, -5.65] });
     addTutorialBuilding(27, 44, -7, 7, 14, { name: 'B' });
     addTutorialBuilding(57, 69, -7.5, 7.5, 12, { name: 'C', style: 'ribbon' });
     addTutorialBuilding(73, 90, -8, 8, 21, { name: 'D' });
     addTutorialBuilding(97, 116, -9, 9, 21, { name: 'E', style: 'ribbon' });
     addTutorialBuilding(126, 150, -9, 9, 8, { name: 'F', style: 'panel' });
     addTutorialBuilding(150, 166, -7, 7, 12, { name: 'G' });
+
+    /* 起点楼西侧消防梯，连接屋顶与街道。 */
+    function fireEscapePlatform(x0, x1, z0, z1, y, mat) {
+      batcher.box(x1 - x0, 0.22, z1 - z0, (x0 + x1) / 2, y - 0.11, (z0 + z1) / 2, mat);
+      addCollider(x0, x1, y - 0.22, y, z0, z1, 'solid', { name: 'fireEscape', surface: 'metal' });
+    }
+    fireEscapePlatform(-10.4, -7.7, -8.65, -5.65, 18, runnerMatPlain);
+    fireEscapePlatform(-12.8, -8, 5.65, 8.55, 12, darkTrimMat);
+    fireEscapePlatform(-15.2, -10.4, -8.55, -5.65, 6, darkTrimMat);
+    for (let flight = 0; flight < 3; flight++) {
+      const x1 = -8 - flight * 2.4, x0 = x1 - 2.4;
+      const sign = flight === 1 ? -1 : 1;
+      const top = 18 - 6 * flight;
+      const startZ = -5.65 * sign;
+      for (let step = 0; step < 20; step++) {
+        const from = startZ + step * 0.565 * sign;
+        const to = from + 0.565 * sign;
+        fireEscapePlatform(x0, x1, Math.min(from, to), Math.max(from, to), top - (step + 1) * 0.3, metalTopMat);
+      }
+      for (const edge of [x0 + 0.09, x1 - 0.09]) {
+        batcher.strut(edge, top + 0.92, startZ, edge, top - 5.08, -startZ, 0.085, runnerMatBright);
+        batcher.strut(edge, top - 0.34, startZ, edge, top - 6.34, -startZ, 0.16, darkTrimMat);
+        for (let i = 0; i <= 4; i++) {
+          const t = i / 4;
+          batcher.box(0.085, 1.01, 0.09, edge, top - 6 * t + 0.44, startZ * (1 - 2 * t), darkTrimMat);
+        }
+      }
+    }
 
     /* 滑铲横杆 */
     const slideBar = addBoxMesh(33, 33.9, 15.1, 16.35, -6.8, 6.8,
@@ -1348,6 +1454,7 @@ export async function buildWorld(scene, progress = () => {}) {
 
   function addZipEntry(from, to, releaseT = 0.94) {
     const zd = { from: new THREE.Vector3(...from), to: new THREE.Vector3(...to), releaseT };
+    if (world.zips.some((zip) => zip.from.distanceToSquared(zd.from) < 1 && zip.to.distanceToSquared(zd.to) < 1)) return null;
     /* 端点正下方必须确实有屋顶：否则不要创建（杜绝“连到空中”） */
     const hiBase = world.rayDown(zd.from.x, zd.from.z, zd.from.y + 6, 80);
     const loBase = world.rayDown(zd.to.x, zd.to.z, zd.to.y + 6, 80);
@@ -3177,6 +3284,16 @@ export async function buildWorld(scene, progress = () => {}) {
         deck.castShadow = deck.receiveShadow = true;
         scene.add(deck);
         addCollider(px - pw / 2, px + pw / 2, 1.6, 2.8, BAY_Z + 9, BAY_Z + 43, 'solid', { mantle: true, building: true, name: 'pier', surface: 'concrete' });
+        const approachStart = BAY_Z - 11;
+        for (let i = 0; i < 8; i++) {
+          const z = approachStart + i * 1.4, top = (i + 1) * 0.35;
+          batcher.box(4, 0.35, 1.4, px, top - 0.175, z + 0.7, pierMat);
+          addCollider(px - 2, px + 2, 0, top, z, z + 1.4, 'solid', { name: 'pierSteps' });
+        }
+        const rampEnd = approachStart + 8 * 1.4;
+        const dockEdge = BAY_Z + 9;
+        batcher.box(4, 0.6, dockEdge - rampEnd, px, 2.5, (rampEnd + dockEdge) / 2, pierMat);
+        addCollider(px - 2, px + 2, 2.2, 2.8, rampEnd, dockEdge, 'solid', { name: 'pierApproach' });
         for (let k = 0; k < 4; k++) {
           batcher.cyl(0.35, 0.35, 6, 8, px - pw / 2 + 6 + k * (pw - 12) / 3, 1.2, BAY_Z + 12, darkTrimMat);
           batcher.cyl(0.35, 0.35, 6, 8, px - pw / 2 + 6 + k * (pw - 12) / 3, 1.2, BAY_Z + 40, darkTrimMat);
@@ -3196,6 +3313,8 @@ export async function buildWorld(scene, progress = () => {}) {
           leg.position.set(lx, 8, lz);
           leg.castShadow = true;
           g.add(leg);
+          addCollider(x + lx - 0.55, x + lx + 0.55, 2.8, 18.8,
+            z + lz - 0.55, z + lz + 0.55, 'solid', { name: 'gantryLeg', surface: 'metal' });
         }
         const beam = new THREE.Mesh(new THREE.BoxGeometry(26, 1.6, 1.6), gantryMat);
         beam.position.set(0, 16.5, -5);
@@ -3215,7 +3334,10 @@ export async function buildWorld(scene, progress = () => {}) {
         g.add(hook);
         g.position.set(x, 2.8, z);
         scene.add(g);
-        addCollider(x - 9.6, x + 9.6, 2.8, 18.5, z - 5.6, z + 5.6, 'solid', { name: 'gantryLeg' });
+        for (const offset of [-5, 5]) {
+          addCollider(x - 13, x + 13, 18.5, 20.1, z + offset - 0.8, z + offset + 0.8,
+            'solid', { name: 'dockGantryBeam', surface: 'metal' });
+        }
       }
       gantry(-180, BAY_Z + 24);
       gantry(60, BAY_Z + 24);
@@ -3353,49 +3475,75 @@ export async function buildWorld(scene, progress = () => {}) {
         const x = b.x0 + 2 + hash2(idx + 500, k + 17) * (w - 4);
         const z = b.z0 + 2 + hash2(idx + 900, k + 71) * (d - 4);
         const y = b.h + 1.1 + (idx % 3) * 0.3;
-        if (!pointInsideProp(x, y, z, 0.5)) defs.push({ x, y, z, id: `coin-${Math.round(b.x0)}-${Math.round(b.z0)}-${k}` });
+        defs.push({ x, y, z, id: `coin-${Math.round(b.x0)}-${Math.round(b.z0)}-${k}`, building: b });
       }
     }
-    world.coins = defs.map((d, i) => ({
-      ...d,
-      taken: false,
-      phase: Math.random() * Math.PI * 2,
-      value: hash2(i + 77, 5) < 0.18 ? 3 : 1,
-    }));
-    const geo = new THREE.CylinderGeometry(0.52, 0.52, 0.12, 18);
+    // 倒角币缘与内凹币面。把轴从 Y 转到 Z，让 Y 轴动画呈现正反面。
+    const profile = [[0, -0.045], [0.39, -0.045], [0.43, -0.075],
+      [0.49, -0.075], [0.53, -0.04], [0.53, 0.04], [0.49, 0.075],
+      [0.43, 0.075], [0.39, 0.045], [0, 0.045]];
+    const geo = new THREE.LatheGeometry(profile.map(([r, y]) => new THREE.Vector2(r, y)), 16)
+      .rotateX(Math.PI / 2);
     const mat = new THREE.MeshStandardMaterial({ color: 0xffffff, emissive: 0x4a3300, emissiveIntensity: 0.5, metalness: 0.85, roughness: 0.2 });
-    const capacity = world.coins.length + 320;
-    const inst = new THREE.InstancedMesh(geo, mat, capacity);
-    inst.frustumCulled = false;
-    for (let i = 0; i < world.coins.length; i++) inst.setColorAt(i, coinColor(world.coins[i].value || 1));
-    if (inst.instanceColor) inst.instanceColor.needsUpdate = true;
-    scene.add(inst);
-    world.coinMesh = inst;
-    world.coinCapacity = capacity;
-    world.addCoin = (x, y, z, id, value = 1) => {
-      if (world.coins.length >= world.coinCapacity) return -1;
-      const c = { x, y, z, id, value, taken: false, phase: Math.random() * Math.PI * 2 };
+    const chunkSize = 64;
+    let batchedCount = -1;
+    world.addCoin = (x, y, z, id, value = 1, radius = 7) => {
+      const spot = findCoinPosition(x, y, z, radius);
+      if (!spot) return -1;
+      const c = { ...spot, id, value, taken: false, phase: Math.random() * Math.PI * 2 };
       const i = world.coins.length;
       world.coins.push(c);
-      setCoinInstance(i, x, y, z, Math.random() * 6.28);
-      inst.setColorAt(i, coinColor(value));
-      if (inst.instanceColor) inst.instanceColor.needsUpdate = true;
-      inst.instanceMatrix.needsUpdate = true;
+      if (batchedCount >= 0) world.syncCoins();
       return i;
     };
+    defs.forEach(({ x, y, z, id, building }, i) => {
+      const value = hash2(i + 77, 5) < 0.18 ? 3 : 1;
+      if (world.addCoin(x, y, z, id, value, 4.2) >= 0) return;
+      world.addCoin((building.x0 + building.x1) / 2, building.h + 1.05,
+        (building.z0 + building.z1) / 2, id, value);
+    });
     world.syncCoins = () => {
+      if (batchedCount !== world.coins.length) {
+        for (const mesh of world.coinMeshes) {
+          scene.remove(mesh);
+          mesh.dispose();
+        }
+        const chunks = new Map();
+        world.coins.forEach((coin, index) => {
+          const key = `${Math.floor(coin.x / chunkSize)},${Math.floor(coin.z / chunkSize)}`;
+          if (!chunks.has(key)) chunks.set(key, []);
+          chunks.get(key).push(index);
+        });
+        world.coinMeshes = [];
+        for (const indices of chunks.values()) {
+          const mesh = new THREE.InstancedMesh(geo, mat, indices.length);
+          mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+          mesh.boundingBox = new THREE.Box3();
+          indices.forEach((index, slot) => {
+            const coin = world.coins[index];
+            coin.mesh = mesh;
+            coin.slot = slot;
+            mesh.setColorAt(slot, coinColor(coin.value));
+            mesh.boundingBox.expandByPoint(_coinBound.set(coin.x, coin.y, coin.z));
+          });
+          // 预留币缘、旋转和上下浮动的空间，拾取后无需更新包围体。
+          mesh.boundingBox.expandByScalar(0.75);
+          mesh.boundingSphere = mesh.boundingBox.getBoundingSphere(new THREE.Sphere());
+          world.coinMeshes.push(mesh);
+          scene.add(mesh);
+        }
+        batchedCount = world.coins.length;
+      }
       const t = performance.now() * 0.001;
       for (let i = 0; i < world.coins.length; i++) {
         const c = world.coins[i];
         if (c.taken) setCoinInstance(i, 0, 0, 0, null);
         else setCoinInstance(i, c.x, c.y, c.z, t * 2.2 + c.phase);
       }
-      inst.instanceMatrix.needsUpdate = true;
+      for (const mesh of world.coinMeshes) mesh.instanceMatrix.needsUpdate = true;
     };
-    world.syncCoins();
   }
   progress(0.95); await yieldFrame();
-  scatterCoins();
 
   /* 屋顶蒸汽（原版烟囱白雾） */
   const smoke = [];
@@ -3476,6 +3624,12 @@ export async function buildWorld(scene, progress = () => {}) {
     batcher.cyl(2.1, 2.35, 0.75, 10, cx, y + 0.375, cz, darkTrimMat);
     batcher.cyl(1.75, 1.75, 0.82, 10, cx, y + 0.41, cz, metalTopMat);
     batcher.cyl(1.92, 1.92, 0.14, 12, cx, y + 0.82, cz, neonCyanMat);
+    for (let i = -4; i <= 4; i++) {
+      const offset = i * 0.35;
+      const span = 2 * Math.sqrt(1.72 ** 2 - offset ** 2);
+      batcher.box(span, 0.07, 0.11, cx, y + 0.96, cz + offset, darkTrimMat);
+    }
+    batcher.cyl(0.32, 0.32, 0.12, 10, cx, y + 1.01, cz, whitePanelMat);
     /* 四个风口护栏角柱 */
     for (const [ox, oz] of [[-1.6, -1.6], [1.6, -1.6], [-1.6, 1.6], [1.6, 1.6]]) {
       batcher.box(0.18, 0.95, 0.18, cx + ox, y + 0.48, cz + oz, runnerMatPlain);
@@ -3512,15 +3666,29 @@ export async function buildWorld(scene, progress = () => {}) {
     for (const [ox, oz] of [[-0.85, -0.85], [0.85, -0.85], [-0.85, 0.85], [0.85, 0.85]]) {
       batcher.box(0.24, mastH, 0.24, cx + ox, baseY + mastH / 2, cz + oz, craneMat);
     }
-    for (let h = 3; h < mastH; h += 4.2) {
-      batcher.box(1.9, 0.2, 1.9, cx, baseY + h, cz, craneMat);
+    for (let h = 0; h < mastH - 0.35; h += 3.8) {
+      const low = baseY + h;
+      const high = Math.min(topY, low + 3.8);
+      const sign = Math.round(h / 3.8) % 2 === 0 ? 1 : -1;
+      for (const side of [-0.85, 0.85]) {
+        batcher.box(1.9, 0.17, 0.17, cx, low, cz + side, craneMat);
+        batcher.box(0.17, 0.17, 1.9, cx + side, low, cz, craneMat);
+        batcher.strut(cx - sign * 0.85, low, cz + side, cx + sign * 0.85, high, cz + side, 0.105, craneMat);
+        batcher.strut(cx + side, low, cz + sign * 0.85, cx + side, high, cz - sign * 0.85, 0.105, craneMat);
+      }
     }
     /* 攀爬管直通塔吊顶部！ */
     addClimbEntry(cx - 1.15, cz, baseY, topY, cx, cz, cx - 2.0, cz);
     /* 驾驶室 + 顶冠 */
-    batcher.box(2.6, 2.4, 2.6, cx, topY + 1.2, cz, whiteMat);
-    batcher.box(2.7, 1.1, 2.7, cx, topY + 1.4, cz, glassDarkMat);
-    batcher.box(1.6, 4.2, 1.6, cx, topY + 4.2, cz, craneMat);
+    const cabX = cx - d.x + d.z * 1.7, cabZ = cz - d.z + d.x * 1.7;
+    batcher.box(2.4, 0.3, 1.45, cabX, topY + 0.15, cabZ, whiteMat);
+    batcher.box(2.22, 1.53, 1.3, cabX, topY + 1.07, cabZ, glassDarkMat);
+    batcher.box(2.5, 0.24, 1.52, cabX, topY + 1.92, cabZ, whiteMat);
+    for (const x of [-1.04, 0, 1.04]) {
+      for (const z of [-0.66, 0.66]) batcher.box(0.11, 1.62, 0.10, cabX + x, topY + 1.08, cabZ + z, whiteMat);
+    }
+    batcher.cyl(0.10, 0.25, 3.8, 8, cx, topY + 1.9, cz, craneMat);
+    batcher.cyl(0.18, 0.18, 0.21, 8, cx, topY + 3.85, cz, runnerMatBright);
     /* 可跑酷主臂（Boom）+ 平衡配重臂 */
     const bx = cx + d.x * (boomLen * 0.42);
     const bz = cz + d.z * (boomLen * 0.42);
@@ -3528,12 +3696,22 @@ export async function buildWorld(scene, progress = () => {}) {
     const sz = alongX ? 1.75 : boomLen;
     batcher.box(sx, 0.45, sz, bx, topY - 0.2, bz, craneMat);
     batcher.box(alongX ? boomLen : 1.3, 0.08, alongX ? 1.3 : boomLen, bx, topY + 0.06, bz, runnerMatPlain);
+    for (const side of [-0.77, 0.77]) {
+      const ox = d.z * side, oz = d.x * side;
+      for (let a = 2; a < boomLen * 0.79; a += 3.4) {
+        const x = cx + d.x * a + ox, z = cz + d.z * a + oz;
+        batcher.strut(x, topY - 0.27, z, x + d.x * 1.7, topY - 0.94, z + d.z * 1.7, 0.10, craneMat);
+        batcher.strut(x + d.x * 1.7, topY - 0.94, z + d.z * 1.7, x + d.x * 3.4, topY - 0.27, z + d.z * 3.4, 0.10, craneMat);
+      }
+    }
     addCollider(bx - sx / 2, bx + sx / 2, topY - 0.45, topY + 0.12, bz - sz / 2, bz + sz / 2, 'solid', {
       mantle: true, name: 'craneBoom', surface: 'metal',
     });
     /* 配重块 */
     const cwX = cx - d.x * 8, cwZ = cz - d.z * 8;
     batcher.box(alongX ? 10 : 2.2, 1.4, alongX ? 2.2 : 10, cwX, topY - 0.4, cwZ, concreteMat);
+    batcher.strut(cwX, topY + 0.4, cwZ, cx, topY + 3.55, cz, 0.06, darkTrimMat);
+    batcher.strut(cx, topY + 3.55, cz, cx + d.x * boomLen * 0.8, topY + 0.12, cz + d.z * boomLen * 0.8, 0.06, darkTrimMat);
     /* 主臂末端超级弹射台 */
     const tipX = cx + d.x * (boomLen * 0.86);
     const tipZ = cz + d.z * (boomLen * 0.86);
@@ -3591,10 +3769,10 @@ export async function buildWorld(scene, progress = () => {}) {
       glassAtriums: 0, skyGardens: 0, solarArrays: 0, neonTrim: 0,
     };
 
-    /* 1) 教学区出口增强：起步加速带 + 滑铲门架 + 气流井 */
-    addBoostPad(20, 14.0, 0, 1, 0, 5.5, 2.6);
+    /* 起跑加速带完整落在 A 楼，C 楼正中门架留出滑铲净空。 */
+    addBoostPad(15.4, courseHeightAtX(15.4), 0, 1, 0, 5.5, 2.6);
     ultraStats.boostPads++;
-    addSlideGantry(62, 14.0, 0, true, 5.2);
+    addSlideGantry(62, courseHeightAtX(62), 0, true, 5.2);
     ultraStats.slideGantries++;
 
     /* 2) 全城屋顶特技地形与建筑建模多样化 */
@@ -3711,9 +3889,7 @@ export async function buildWorld(scene, progress = () => {}) {
         const dist = Math.hypot(hi.cx - lo.cx, hi.cz - lo.cz);
         const drop = hi.main.h - lo.main.h;
         if (dist < 46 || dist > 98 || drop < 10 || drop > 48) continue;
-        const from = [hi.cx, hi.main.h + 1.5, hi.cz];
-        const to = [lo.cx, lo.main.h + 2.0, lo.cz];
-        if (addZipEntry(from, to, 0.94)) {
+        if (addCrossZip(hi, lo)) {
           ultraStats.expressZips++;
           break;
         }
@@ -3735,8 +3911,57 @@ export async function buildWorld(scene, progress = () => {}) {
       addUpdraftVent(ax + 12, ay, az - 10, 26, 52);
       /* 竞技场二层悬空跑道 */
       addBoxMesh(ax - 12, ax + 12, ay + 8.5, ay + 9.4, az - 13, az - 7, [runnerMatPlain, runnerMatPlain, roofMat, darkTrimMat, runnerMatPlain, runnerMatPlain], { extra: { name: 'arenaDeck', mantle: true, surface: 'metal' } });
-      addSpringboard(ax - 10, ax - 7.5, ay + 9.4, ay + 9.75, az - 11.2, az - 8.8, [16.5, 13.0, 4.0]);
+      for (const ox of [-12, -4, 4, 12]) {
+        batcher.box(0.46, 8.5, 0.46, ax + ox, ay + 4.25, az - 12.7, darkTrimMat);
+        addCollider(ax + ox - 0.24, ax + ox + 0.24, ay, ay + 8.5, az - 12.94, az - 12.46,
+          'solid', { name: 'arenaDeckSupport', surface: 'metal' });
+      }
+      batcher.box(23.6, 0.12, 0.12, ax, ay + 9.44, az - 12.75, neonCyanMat);
+      addSpringboard(ax - 10, ax - 7.5, ay + 9.4, ay + 9.75, az - 12.65, az - 11.1, [16.5, 13.0, 4.0]);
       addClimbEntry(ax - 14, az - 10, ay, ay + 9.4, ax - 11, az - 10, ax - 15, az - 10);
+      /* 撤离平台与二层跑道同高，北侧留给跑者，栏杆收住外侧三个边缘。 */
+      addBoxMesh(ax - 18, ax - 11.8, ay + 8.8, ay + 9.4, az - 13, az - 7, roofMat,
+        { extra: { name: 'powerExtraction', mantle: true, surface: 'metal' } });
+      for (const side of [-13, -7]) {
+        batcher.box(6.1, 0.09, 0.13, ax - 14.95, ay + 10.3, az + side, neonCyanMat);
+        addCollider(ax - 18, ax - 12, ay + 9.4, ay + 10.35, az + side - 0.08, az + side + 0.08,
+          'solid', { name: 'extractionRail', surface: 'metal' });
+        for (const ox of [-17.9, -15, -12.1]) {
+          batcher.box(0.12, 0.95, 0.13, ax + ox, ay + 9.875, az + side, darkTrimMat);
+          batcher.strut(ax + ox, ay + 9.1, az + side, ax + ox + 1.8, ay + 5.6, az + side, 0.2, darkTrimMat);
+        }
+      }
+      addBoxMesh(ax - 18, ax - 17.83, ay + 9.4, ay + 10.35, az - 13, az - 7, glassMat,
+        { extra: { name: 'extractionRail', surface: 'glass' } });
+      const relayPositions = [
+        ['1 / 3 · 配电中继', ax - 13, ay, az - 5.8, -Math.PI / 2],
+        ['2 / 3 · 通风中继', ax + 11, ay, az - 7.0, Math.PI / 2],
+        ['3 / 3 · 高架中继', ax + 3, ay + 9.4, az - 10, Math.PI / 2],
+        ['撤离平台', ax - 15, ay + 9.4, az - 10, Math.PI / 2],
+      ];
+      const stations = relayPositions.map(([name, x, y, z, yaw], index) => {
+        batcher.box(2.75, 0.05, 2.75, x, y + 0.03, z, hazardMat);
+        batcher.box(1.9, 0.06, 1.9, x, y + 0.06, z, darkTrimMat);
+        const lamp = new THREE.MeshStandardMaterial({ color: 0x334354, emissive: 0x334354, emissiveIntensity: 0.12 });
+        for (const side of [-1, 1]) {
+          batcher.box(2.25, 0.075, 0.1, x, y + 0.067, z + side * 1.18, lamp);
+          batcher.box(0.10, 0.075, 2.25, x + side * 1.18, y + 0.067, z, lamp);
+        }
+        if (index < 3) {
+          batcher.box(0.36, 1.12, 0.48, x, y + 0.56, z - 1.2, darkTrimMat);
+          batcher.box(0.56, 0.37, 0.57, x, y + 1.06, z - 1.16, whiteMat);
+          batcher.box(0.37, 0.19, 0.035, x, y + 1.08, z - 0.87, lamp);
+          addCollider(x - 0.28, x + 0.28, y, y + 1.245, z - 1.45, z - 0.88,
+            'solid', { name: 'powerConsole', surface: 'metal' });
+        }
+        const beacon = new THREE.Mesh(new THREE.CylinderGeometry(0.09, 0.30, 7, 10, 1, true),
+          new THREE.MeshBasicMaterial({ color: 0xffc46a, transparent: true, opacity: 0.24, depthWrite: false, side: THREE.DoubleSide }));
+        beacon.position.set(x, y + 3.55, z);
+        beacon.visible = false;
+        scene.add(beacon);
+        return { name, x, y, z, yaw, lamp, beacon };
+      });
+      world.powerCourse = { start: [ax - 16.9, ay + 0.06, az + 1.8, -Math.PI / 2], stations };
     }
 
     /* 地标 B：双子玻璃塔连廊（Twin Glass Skybridge）[118, 44, -92] */
@@ -3746,7 +3971,16 @@ export async function buildWorld(scene, progress = () => {}) {
       addBoxMesh(tx + 4, tx + 16, 0, ty + 6, tz - 8, tz + 8, [glassDarkMat, glassDarkMat, roofMat, roofMat, glassDarkMat, glassDarkMat], { extra: { name: 'twinEast', mantle: true, surface: 'glass' } });
       /* 双层玻璃连廊 + 平衡梁 + 攀爬管 + 顶部霓虹框 */
       addBoxMesh(tx - 4, tx + 4, ty - 0.6, ty, tz - 2.6, tz + 2.6, [glassMat, glassMat, whiteMat, darkTrimMat, glassMat, glassMat], { extra: { name: 'twinBridge', mantle: true, surface: 'glass' } });
-      addClimbEntry(tx + 3.6, tz + 4, ty, ty + 6, tx + 5.5, tz + 4, tx + 2.0, tz + 4);
+      for (const side of [-1, 1]) {
+        const z = tz + side * 2.5;
+        addBoxMesh(tx - 4, tx + 4, ty, ty + 0.9, z - 0.09, z + 0.09, glassMat,
+          { extra: { name: 'twinBridgeRailing', surface: 'glass' } });
+        for (const x of [tx - 3.8, tx, tx + 3.8]) {
+          batcher.box(0.11, 0.96, 0.14, x, ty + 0.48, z, darkTrimMat);
+        }
+        batcher.box(8, 0.08, 0.11, tx, ty + 0.94, z, neonCyanMat);
+      }
+      addClimbEntry(tx + 3.65, tz + 1.4, ty, ty + 6, tx + 5.5, tz + 1.4, tx + 2.0, tz + 1.4);
       addBoostPad(tx - 10, ty, tz, 1, 0, 5.5, 2.4);
       addUpdraftVent(tx + 10, ty + 6, tz, 22, 48);
       batcher.box(12.3, 0.32, 0.32, tx - 10, ty + 0.16, tz - 8, neonCyanMat);
@@ -3760,8 +3994,26 @@ export async function buildWorld(scene, progress = () => {}) {
       addBoxMesh(hx - 9, hx + 9, hy, hy + 4.0, hz - 7, hz + 7, orangeMat, { extra: { name: 'harborBase', mantle: true, surface: 'metal' } });
       addBoxMesh(hx - 6, hx + 6, hy + 4.0, hy + 7.6, hz - 5, hz + 5, blueCrateMat, { extra: { name: 'harborMid', mantle: true, surface: 'metal' } });
       addBoxMesh(hx - 3.5, hx + 3.5, hy + 7.6, hy + 10.6, hz - 3.5, hz + 3.5, runnerMatPlain, { extra: { name: 'harborTop', mantle: true, surface: 'metal' } });
+      for (const [halfW, halfD, base, height] of [[9, 7, hy, 4], [6, 5, hy + 4, 3.6], [3.5, 3.5, hy + 7.6, 3]]) {
+        for (const sign of [-1, 1]) {
+          batcher.box(halfW * 2, 0.16, 0.18, hx, base + height - 0.14, hz + halfD * sign, darkTrimMat);
+          for (const edge of [-1, 1]) {
+            batcher.box(0.17, height, 0.17, hx + edge * (halfW - 0.11), base + height / 2, hz + halfD * sign, darkTrimMat);
+          }
+        }
+        for (const offset of [-halfW * 0.6, halfW * 0.6]) {
+          const doorZ = hz - halfD - 0.07;
+          batcher.box(0.09, height - 0.42, 0.12, hx + offset, base + height / 2, doorZ, whitePanelMat);
+          batcher.box(0.34, 0.08, 0.13, hx + offset + 0.14, base + height * 0.41, doorZ, darkTrimMat);
+          batcher.box(0.39, 0.46, 0.04, hx + offset + 0.61, base + height * 0.67, doorZ, stripeMat);
+        }
+        const below = world.rayDown(hx + halfW + 0.65, hz, base + 0.3, 16);
+        if (below !== null && base + height - below > PHYS.AUTO_STEP_MAX) {
+          addClimbEntry(hx + halfW + 0.43, hz, below, base + height, hx + halfW - 0.75, hz, hx + halfW + 1.15, hz);
+        }
+      }
       addSpringboard(hx - 1.2, hx + 1.2, hy + 10.6, hy + 10.95, hz - 1.2, hz + 1.2, [15.5, 14.8, -8.0]);
-      addBoostPad(hx - 7.5, hy + 4.0, hz, 1, 0, 4.5, 2.2);
+      addBoostPad(hx - 7.5, hy + 4.0, hz - 3.5, 0, 1, 4.5, 2.2);
       addUpdraftVent(hx + 12, hy, hz - 6, 20, 46);
     }
 
@@ -3769,6 +4021,7 @@ export async function buildWorld(scene, progress = () => {}) {
   }
 
   const ultraWorldStats = buildUltraWorldExpansion();
+  scatterCoins();
 
   /* 合批落盘 */
   batcher.flush(true);
@@ -3776,32 +4029,34 @@ export async function buildWorld(scene, progress = () => {}) {
   /* 金币动画：节流到 ~20Hz，且只更新玩家附近的金币，
      避免每帧重建数百个实例矩阵并整块上传到 GPU。 */
   let coinAccum = 0;
+  const _coinBound = new THREE.Vector3();
+  const dirtyCoinMeshes = new Set();
   const COIN_ANIM_R2 = 72 * 72;
   world.updateCoins = (dt, focus) => {
-    if (!world.coinMesh) return;
+    if (!world.coinMeshes.length) return;
     coinAccum += dt;
     if (coinAccum < 0.05) return;
     coinAccum = 0;
     const t = performance.now() * 0.001;
     const fx = focus ? focus.x : 0;
     const fz = focus ? focus.z : 0;
-    let dirty = false;
     for (let i = 0; i < world.coins.length; i++) {
       const c = world.coins[i];
       if (c.taken) continue;
       const dx = c.x - fx, dz = c.z - fz;
       if (dx * dx + dz * dz > COIN_ANIM_R2) continue;
       setCoinInstance(i, c.x, c.y + Math.sin(t * 2.2 + c.phase) * 0.14, c.z, t * 2.2 + c.phase);
-      dirty = true;
+      dirtyCoinMeshes.add(c.mesh);
     }
-    if (dirty) world.coinMesh.instanceMatrix.needsUpdate = true;
+    for (const mesh of dirtyCoinMeshes) mesh.instanceMatrix.needsUpdate = true;
+    dirtyCoinMeshes.clear();
   };
   world.takeCoin = (i) => {
     const c = world.coins[i];
     if (c.taken) return false;
     c.taken = true;
     setCoinInstance(i, 0, 0, 0, null);
-    world.coinMesh.instanceMatrix.needsUpdate = true;
+    c.mesh.instanceMatrix.needsUpdate = true;
     return true;
   };
 

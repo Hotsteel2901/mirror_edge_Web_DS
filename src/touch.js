@@ -495,15 +495,16 @@ export class TouchControls {
       onPress: () => {
         this._haptic(8);
         this.crouchDown = true;
+        const preparingRoll = this.hooks.onPrepareRoll();
         this.crouchDownAt = performance.now();
-        this.crouchWasFast = (this.hooks.getSpeed ? this.hooks.getSpeed() : 0) > 7.0;
+        this.crouchWasFast = preparingRoll || (this.hooks.getSpeed ? this.hooks.getSpeed() : 0) > 7.0;
         if (this.crouchWasFast) this.crouchToggle = false;
         this._syncCrouchVisual();
       },
-      onRelease: () => {
+      onRelease: (event) => {
         this.crouchDown = false;
         const heldMs = performance.now() - this.crouchDownAt;
-        if (!this.crouchWasFast && heldMs < 250) {
+        if (event.type === 'pointerup' && !this.crouchWasFast && heldMs < 250) {
           this.crouchToggle = !this.crouchToggle;
           if (this.crouchToggle) this.sprintLock = false;
           this._syncSprintVisual();

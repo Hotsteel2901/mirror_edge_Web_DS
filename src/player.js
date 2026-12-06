@@ -639,6 +639,7 @@ export function createPlayer(world, hooks) {
     P.exhausted = false;
     P.trauma = 0;
     P.deadTimer = 0;
+    P.perfectRollWindow = 0;
     P.onBounce = false;
     P.stepPhase = 0;
     P.stepKick = 0;
@@ -661,10 +662,13 @@ export function createPlayer(world, hooks) {
     P.vel.set(0, 0, 0);
     P.yaw = yaw;
     P.pitch = 0;
+    P.roll = 0;
+    P.rollAnim = 0;
     P.moveState = 'normal';
     P.slide = P.mantle = P.vault = P.wallrun = P.climb = P.zipline = P.turn = P.camTurn = null;
     P.grounded = false;
     P.fallStartY = y;
+    P.perfectRollWindow = 0;
     stopLoops();
     P.lastSafe.pos.set(x, y + 0.02, z);
     P.lastSafe.yaw = yaw;
@@ -810,7 +814,7 @@ export function createPlayer(world, hooks) {
       const keep = Math.max(0.94, 1 - 0.42 * dt);
       P.vel.x *= keep;
       P.vel.z *= keep;
-      if (P.stateTime > 0.4) {
+      if (P.stateTime >= PHYS.ROLL_DURATION) {
         P.moveState = 'normal';
         P.rollAnim = 0;
       }
@@ -954,7 +958,8 @@ export function createPlayer(world, hooks) {
       const air = P.airTime;
       P.airTime = 0;
       if (air > 1.1) gain(Math.round(30 + air * 42), `AIR ${air.toFixed(1)}s`);
-      if (groundBox && groundBox.street && P.pos.y <= PHYS.STREET_Y) { die('street'); return; }
+      const perfect = P.perfectRollWindow > 0 && horizSpeed() > 5.8;
+      if (P.impact > PHYS.FATAL_IMPACT + (perfect ? 4 : 0)) { die('fall'); return; }
       if (fallDist > 9.5) {
         P.trauma = Math.max(P.trauma, clamp(fallDist / 22, 0.2, 0.7));
         P.fovKick = 5;
@@ -970,11 +975,10 @@ export function createPlayer(world, hooks) {
         world.burst(new THREE.Vector3(P.pos.x, P.pos.y + 0.06, P.pos.z), 0xd8dee2, Math.min(24, 7 + P.impact), { life: 0.5, spread: 2.4 + P.impact * 0.08, upBias: 0.5, gravity: 5 });
       }
       if (P.impact > 8.5 && horizSpeed() > 5.8 && (P.perfectRollWindow > 0 || hooks.crouchHeld() || hooks.sprintHeld() || P.impact > 14)) {
-        const perfect = P.perfectRollWindow > 0;
         P.perfectRollWindow = 0;
         P.moveState = 'roll';
         P.stateTime = 0;
-        P.rollAnim = -Math.PI * 2;
+        P.rollAnim = 0;
         P.fovKick = perfect ? 6.5 : 4;
         if (perfect) {
           gain(135, 'PERFECT ROLL');
@@ -995,7 +999,6 @@ export function createPlayer(world, hooks) {
         P.fovKick = 6;
         audio.hurt();
       }
-      if (P.impact > PHYS.FATAL_IMPACT) { die('fall'); return; }
     }
     if (P.grounded) P.airTime = 0; else P.airTime += dt;
 

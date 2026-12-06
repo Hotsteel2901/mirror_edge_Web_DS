@@ -1,4 +1,5 @@
 import { audio } from './audio.js';
+import { ADVANCED_TRACKS } from './advanced-audio.js';
 import { clamp, rand, midiHz, mulberry32, pick, damp, settings } from './util.js';
 
 /* =========================================================================
@@ -445,11 +446,14 @@ class MusicEngine {
     this.mood = 'explore';
     this.time = 0;
     this.lastMoodSwitch = -99;
+    this.advanced = settings.advancedMusic === true;
+    this.mediaIndex = -1;
+    this.mediaRequest = 0;
+    this.failedTracks = new Set();
   }
 
   ensure() {
-    if (!audio.ctx) audio.ensure();
-    this.ctx = audio.ctx;
+    this.ctx = audio.ensure();
     if (!this.ctx || this.fade) return;
     const ctx = this.ctx;
     const comp = ctx.createDynamicsCompressor();
@@ -538,12 +542,79 @@ class MusicEngine {
     const mv = settings.masterVolume !== undefined ? settings.masterVolume : 1;
     if (this.ctx && this.out) this.out.gain.setTargetAtTime(v * mv, this.ctx.currentTime, 0.06);
   }
+
+  get activeCatalog() { return this.advanced ? ADVANCED_TRACKS : this.catalog; }
+  get activeIndex() { return this.on ? (this.advanced ? this.mediaIndex : this.trackIndex) : -1; }
+
+  setAdvanced(enabled) {
+    if (this.advanced === enabled) return;
+    const wasOn = this.on;
+    this.stop();
+    this.advanced = enabled;
+    if (wasOn) this.start(this.menuMode);
+    else this.onChange?.();
+  }
+
+  playMedia(index) {
+    if (!this.media) {
+      this.media = new Audio();
+      this.media.preload = 'none';
+      this.mediaGain = this.ctx.createGain();
+      this.ctx.createMediaElementSource(this.media).connect(this.mediaGain);
+      this.mediaGain.connect(this.muffle);
+      this.media.onended = () => { if (this.on && this.advanced) this.next(); };
+    }
+    this.mediaIndex = index;
+    const request = ++this.mediaRequest;
+    const track = ADVANCED_TRACKS[index];
+    const fail = (error) => {
+      if (request !== this.mediaRequest || !this.on || !this.advanced) return;
+      if (error?.name === 'NotAllowedError') {
+        this.stop();
+        this.onPlaybackError?.('点击曲目或开启音乐后即可播放');
+        return;
+      }
+      this.failedTracks.add(index);
+      if (this.failedTracks.size === ADVANCED_TRACKS.length) {
+        this.stop();
+        this.onPlaybackError?.('进阶音乐无法播放，请检查 Advanced_Audio 文件');
+      } else this.next();
+    };
+    const now = this.ctx.currentTime;
+    this.mediaGain.gain.cancelScheduledValues(now);
+    this.mediaGain.gain.setValueAtTime(0.001, now);
+    this.media.onerror = () => fail(this.media.error);
+    this.media.src = track.url;
+    this.media.loop = !!this.lockTrack;
+    this.onChange?.(track);
+    this.media.play().then(() => {
+      if (request !== this.mediaRequest) return;
+      const time = this.ctx.currentTime;
+      this.mediaGain.gain.setValueAtTime(0.001, time);
+      this.mediaGain.gain.linearRampToValueAtTime(1, time + 0.7);
+      this.failedTracks.clear();
+    }).catch(fail);
+  }
+
+  setTrackLock(locked) {
+    this.lockTrack = locked;
+    if (this.media) this.media.loop = locked;
+  }
   setFocusMuffle(active) {
     if (!this.ctx || !this.muffle) return;
     const freq = (active && settings.focusFilter !== false) ? 720 : 20000;
     this.muffle.frequency.setTargetAtTime(freq, this.ctx.currentTime, 0.09);
   }
   playTrack(index) {
+    if (this.advanced) {
+      if (!ADVANCED_TRACKS[index]) return;
+      this.ensure();
+      if (!this.ctx) return;
+      this.on = true;
+      this.failedTracks.clear();
+      this.playMedia(index);
+      return;
+    }
     if (index < 0 || index >= this.tracks.length) return;
     if (!this.on) {
       this.ensure();
@@ -598,6 +669,11 @@ class MusicEngine {
     this.menuMode = menuMode;
     if (this.on) return;
     this.on = true;
+    if (this.advanced) {
+      this.failedTracks.clear();
+      this.playMedia(Math.max(0, this.mediaIndex));
+      return;
+    }
     this.play(this.pickIndex(menuMode));
     if (this.timer) clearInterval(this.timer);
     this.timer = setInterval(() => this.schedule(), 70);
@@ -608,12 +684,22 @@ class MusicEngine {
     this.on = false;
     if (this.timer) clearInterval(this.timer);
     this.timer = null;
+    clearTimeout(this.swapTimeout);
+    this.swapping = false;
+    this.mediaRequest++;
+    if (this.media && this.advanced) {
+      this.media.onerror = null;
+      this.media.pause();
+      this.media.removeAttribute('src');
+      this.media.load();
+    }
     if (this.ctx && this.fade) {
       const now = this.ctx.currentTime;
       this.fade.gain.cancelScheduledValues(now);
       this.fade.gain.setValueAtTime(this.fade.gain.value, now);
-      this.fade.gain.linearRampToValueAtTime(0.0001, now + 1.0);
+      this.fade.gain.linearRampToValueAtTime(0.0001, now + 0.25);
     }
+    this.onChange?.();
   }
 
   toggle(menuMode = false) {
@@ -623,6 +709,14 @@ class MusicEngine {
 
   next(menuMode = this.menuMode) {
     if (!this.on) { this.start(menuMode); return; }
+    if (this.advanced) {
+      let index = this.mediaIndex;
+      do {
+        index = (index + 1) % ADVANCED_TRACKS.length;
+      } while (this.failedTracks.has(index));
+      this.playMedia(index);
+      return;
+    }
     this.play(this.pickIndex(menuMode));
   }
 
@@ -660,6 +754,7 @@ class MusicEngine {
   /* 情景音乐：探索 / 追捕。追捕时自动切到 CHASE 曲目并拉满强度。 */
   setMood(mode) {
     this.mood = mode;
+    if (this.advanced) return;
     if (settings.musicAutoMood === false || this.lockTrack) return;
     if (!this.on || !this.track) return;
     if (this.time - this.lastMoodSwitch < 2.0) return;
@@ -677,7 +772,7 @@ class MusicEngine {
   }
 
   update(dt) {
-    if (!this.on) return;
+    if (!this.on || this.advanced) return;
     this.time += dt;
     this.intensity = damp(this.intensity, this.targetIntensity, 2.8, dt);
     this.lastMix -= dt;
@@ -701,7 +796,10 @@ class MusicEngine {
       this.nextStep++;
     }
     if (this.nextStep >= tr.total) {
-      if (!this.swapping) this.next(this.menuMode);
+      if (!this.swapping) {
+        if (this.lockTrack) this.play(this.trackIndex);
+        else this.next(this.menuMode);
+      }
     }
   }
 

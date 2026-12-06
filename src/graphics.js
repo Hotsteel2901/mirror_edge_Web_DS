@@ -850,7 +850,7 @@ export class Graphics {
 
     /* 自适应分辨率（高/中画质生效，兼顾移动端帧率；缓慢、带滞回） */
     if ((this.quality === 'high' || this.quality === 'medium') && ctx && ctx.adaptive !== false) {
-      this._frameAcc += dt;
+      this._frameAcc += ctx.frameTime ?? dt;
       this._frameCount++;
       this._scaleTimer -= dt;
       if (this._frameAcc > 0.75) {
@@ -872,10 +872,7 @@ export class Graphics {
   }
 
   _applyRenderScale() {
-    const w = window.innerWidth, h = window.innerHeight;
-    this.composer.setPixelRatio(this.renderer.getPixelRatio() * this.renderScale);
-    this.renderer.setSize(w, h);
-    this.composer.setSize(w, h);
+    this.resize();
   }
 
   render() {
@@ -888,25 +885,27 @@ export class Graphics {
   }
 
   snap() {
-    if (this.aoPass.enabled || this.godPass.enabled) this._renderPrepass();
-    this.composer.render();
+    this.render();
     return this.renderer.domElement.toDataURL('image/png');
   }
 
   resize() {
     const w = window.innerWidth, h = window.innerHeight;
-    this.composer.setPixelRatio(this.renderer.getPixelRatio() * this.renderScale);
-    this.composer.setSize(w, h);
-    this.bloomPass.setSize(w, h);
-    const pw = Math.max(1, Math.floor(w / 2)), ph = Math.max(1, Math.floor(h / 2));
-    this.prepassRT.setSize(pw, ph);
-    this.aoPass.uniforms.tPrepass.value = this.prepassRT.texture;
-    this.godPass.uniforms.tPrepass.value = this.prepassRT.texture;
-    this.gradePass.uniforms.tPrepass.value = this.prepassRT.texture;
-    this.godPass.setSize(w, h);
-    for (const p of [this.aoPass, this.godPass, this.gradePass]) {
-      if (p.uniforms.uResolution) p.uniforms.uResolution.value.set(w, h);
+    const ratio = this.renderer.getPixelRatio() * this.renderScale;
+    if (ratio !== this.composerRatio) {
+      this.composer.setPixelRatio(ratio);
+      this.composerRatio = ratio;
     }
+    if (w !== this.composerWidth || h !== this.composerHeight) {
+      this.composer.setSize(w, h);
+      this.composerWidth = w;
+      this.composerHeight = h;
+    }
+    const pw = Math.max(1, Math.floor(w * this.renderScale / 2));
+    const ph = Math.max(1, Math.floor(h * this.renderScale / 2));
+    this.prepassRT.setSize(pw, ph);
+    this.aoPass.uniforms.uResolution.value.set(w * ratio, h * ratio);
+    this.gradePass.uniforms.uResolution.value.set(w * ratio, h * ratio);
     this.aoPass.uniforms.uAspect.value = w / h;
   }
 }
