@@ -121,6 +121,7 @@ export const DEFAULT_SETTINGS = {
   colorProfile: 'classic',
   /* 视觉与防晕动 */
   speedLines: true,
+  cameraPreset: 'realistic',
   headBob: 1.0,
   dynFov: 1.0,
   showCompass: true,

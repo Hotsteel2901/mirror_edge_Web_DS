@@ -360,6 +360,7 @@ export class UltraSystem {
     bindInput('uset-color', 'colorProfile', 'str', (v) => this.api.applyColorProfile(v));
     bindInput('uset-daycycle', 'dayCycle', 'bool');
     bindInput('uset-speedlines', 'speedLines', 'bool');
+    bindInput('uset-campreset', 'cameraPreset', 'str');
     bindInput('uset-headbob', 'headBob', 'range');
     bindInput('uset-dynfov', 'dynFov', 'range');
     bindInput('uset-compass', 'showCompass', 'bool', () => this.applyHudPrefs());
@@ -383,12 +384,18 @@ export class UltraSystem {
     bindInput('uset-focusfilter', 'focusFilter', 'bool');
     bindInput('uset-advanced-music', 'advancedMusic', 'bool', (enabled) => {
       const playing = music.on;
-      music.setAdvanced(enabled);
+      const ctx = audio.ensure();
+      music.setAdvanced(enabled, { autoplay: enabled, menuMode: !this.api.isPlaying() });
       if (!playing && settings.musicOn) music.start(!this.api.isPlaying());
       if (enabled && music.on) {
-        audio.tone({ f0: 440, type: 'sine', dur: 0.18, gain: 0.035 });
-        audio.tone({ f0: 659.25, type: 'sine', dur: 0.34, gain: 0.04, when: audio.ctx.currentTime + 0.12 });
-        this.api.showToast('♫ 进阶音乐 · ' + music.activeCatalog[music.activeIndex].name, 3000);
+        if (ctx) {
+          audio.tone({ f0: 440, type: 'sine', dur: 0.18, gain: 0.035 });
+          audio.tone({ f0: 659.25, type: 'sine', dur: 0.34, gain: 0.04, when: ctx.currentTime + 0.12 });
+        }
+        const curName = music.activeCatalog?.[music.activeIndex]?.name
+          || music.getCurrentTrackInfo?.()?.name
+          || '原声母带';
+        this.api.showToast('♫ 进阶音乐 · ' + curName, 3000);
       }
     });
     bindInput('uset-automood', 'musicAutoMood', 'bool');
@@ -489,7 +496,8 @@ export class UltraSystem {
   syncSettingsControls() {
     const pairs = [
       ['uset-color', 'colorProfile', 'str'], ['uset-daycycle', 'dayCycle', 'bool'],
-      ['uset-speedlines', 'speedLines', 'bool'], ['uset-headbob', 'headBob', 'range'],
+      ['uset-speedlines', 'speedLines', 'bool'], ['uset-campreset', 'cameraPreset', 'str'],
+      ['uset-headbob', 'headBob', 'range'],
       ['uset-dynfov', 'dynFov', 'range'], ['uset-compass', 'showCompass', 'bool'],
       ['uset-radar', 'showRadar', 'bool'], ['uset-fps', 'showFps', 'bool'],
       ['uset-inverty', 'invertY', 'bool'], ['uset-sprinttoggle', 'sprintToggle', 'bool'],
@@ -997,7 +1005,8 @@ export class UltraSystem {
       for (const g of combat.guards) {
         if (g.dead || g.state === 'down') continue;
         const p = toRadar(g.pos.x, g.pos.z);
-        ctx.fillStyle = g.state === 'combat' ? '#ff3b30' : g.state === 'suspicious' ? '#ffb02e' : 'rgba(255,100,90,0.65)';
+        const hot = g.state === 'combat' || g.state === 'windup' || g.state === 'redFlash';
+        ctx.fillStyle = hot ? '#ff3b30' : g.state === 'suspicious' ? '#ffb02e' : 'rgba(255,100,90,0.65)';
         ctx.beginPath(); ctx.arc(p.x, p.y, p.edge ? 2.5 : 3.4, 0, Math.PI * 2); ctx.fill();
       }
     }

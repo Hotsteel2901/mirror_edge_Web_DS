@@ -441,6 +441,37 @@ class AudioEngine {
     this.tone({ f0: 1500, type: 'square', dur: 0.04, gain: 0.03 });
     setTimeout(() => this.tone({ f0: 1900, type: 'square', dur: 0.05, gain: 0.025 }), 55);
   }
+  radioSquelch(speaker = 'MERC') {
+    if (!this.ctx) return;
+    const t = this.ctx.currentTime;
+    const profiles = {
+      MERC:     { f1: 1080, f2: 1460, wave: 'sine',     bp: 2200 },
+      FAITH:    { f1: 1240, f2: 1640, wave: 'sine',     bp: 2500 },
+      KATE:     { f1: 1360, f2: 1780, wave: 'triangle', bp: 2650 },
+      CELESTE:  { f1: 1020, f2: 1340, wave: 'sine',     bp: 2300 },
+      CPF:      { f1: 760,  f2: 610,  wave: 'square',   bp: 1850 },
+      JACKNIFE: { f1: 900,  f2: 1160, wave: 'triangle', bp: 2050 },
+    };
+    const p = profiles[speaker] || profiles.MERC;
+    this.noise({ dur: 0.045, gain: 0.045, type: 'bandpass', freq: p.bp, q: 2.4, attack: 0.002, release: 0.025 });
+    this.tone({ f0: p.f1, type: p.wave, dur: 0.045, gain: 0.032, attack: 0.003, release: 0.02, when: t + 0.01 });
+    this.tone({ f0: p.f2, type: p.wave, dur: 0.055, gain: 0.028, attack: 0.003, release: 0.028, when: t + 0.065 });
+  }
+  disarmFlash(isCounter = false) {
+    if (!this.ctx) return;
+    const t = this.ctx.currentTime;
+    if (isCounter) {
+      this.noise({ dur: 0.05, gain: 0.11, type: 'highpass', freq: 3400, q: 1.5, attack: 0.002, release: 0.035 });
+      this.tone({ f0: 920, f1: 1680, type: 'triangle', dur: 0.09, gain: 0.075, attack: 0.002, release: 0.045, when: t });
+      this.tone({ f0: 1840, f1: 2480, type: 'sine', dur: 0.11, gain: 0.05, attack: 0.003, release: 0.06, when: t + 0.045 });
+      haptic([12, 18, 28]);
+    } else {
+      this.noise({ dur: 0.035, gain: 0.07, type: 'highpass', freq: 4200, q: 1.8, attack: 0.002, release: 0.025 });
+      this.tone({ f0: 1760, f1: 2340, type: 'triangle', dur: 0.065, gain: 0.058, attack: 0.002, release: 0.035, when: t });
+      this.tone({ f0: 2340, f1: 1960, type: 'sine', dur: 0.07, gain: 0.042, attack: 0.002, release: 0.04, when: t + 0.055 });
+      haptic(10);
+    }
+  }
   whoosh() {
     this.noise({ dur: 0.4, gain: 0.1, type: 'bandpass', freq: 300, freqEnd: 1600, q: 0.7 });
   }

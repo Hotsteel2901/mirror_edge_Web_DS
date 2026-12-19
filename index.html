@@ -52,12 +52,12 @@
   #level-label b{color:var(--cyan);font-size:14px}
   #route-label b{color:var(--cyan)}
 
-  #objective{left:50%;top:74px;transform:translateX(-50%);font-size:15px;letter-spacing:3px;color:#fff;
-    background:linear-gradient(90deg,transparent,rgba(255,45,45,.28),transparent);padding:8px 26px;
+  #objective{left:50%;top:94px;transform:translateX(-50%);font-size:14.5px;letter-spacing:2.5px;color:#fff;
+    background:linear-gradient(90deg,transparent,rgba(255,45,45,.28),transparent);padding:6px 24px;
     border-radius:999px;opacity:0;transition:opacity .25s;white-space:nowrap}
   #objective.show{opacity:1}
 
-  #trial{left:50%;top:118px;transform:translateX(-50%);display:flex;align-items:center;gap:16px;
+  #trial{left:50%;top:134px;transform:translateX(-50%);display:flex;align-items:center;gap:16px;
     background:var(--panel);border:1px solid rgba(90,215,255,.35);box-shadow:0 0 22px rgba(90,215,255,.12);
     border-radius:12px;padding:9px 20px;backdrop-filter:blur(8px);opacity:0;transition:opacity .25s}
   #trial.show{opacity:1}
@@ -81,18 +81,18 @@
   #marker2 span{display:block;transform:rotate(45deg)}
   #marker2.show{display:flex}
 
-  #hud-bl{left:26px;bottom:26px;display:flex;flex-direction:column;gap:8px}
+  #hud-bl{left:26px;bottom:22px;max-width:316px;display:flex;flex-direction:column;gap:6px}
   #speed-box{font-size:38px;font-weight:700;line-height:1;text-shadow:0 0 16px rgba(0,0,0,.6)}
   #speed-box small{font-size:13px;color:var(--dim);font-weight:400;letter-spacing:2px}
   #state-label{font-size:13px;letter-spacing:3px;color:var(--cyan);text-transform:uppercase;opacity:.95;text-shadow:0 1px 4px rgba(0,0,0,.9)}
-  #hint-line{font-size:12px;color:var(--dim);letter-spacing:1px;line-height:1.7;text-shadow:0 1px 4px rgba(0,0,0,.9),0 0 12px rgba(0,0,0,.55)}
+  #hint-line{max-width:316px;font-size:11px;color:var(--dim);letter-spacing:.4px;line-height:1.48;text-shadow:0 1px 4px rgba(0,0,0,.9),0 0 12px rgba(0,0,0,.55)}
   .stamina{margin-top:4px;width:180px;height:5px;border-radius:4px;background:rgba(255,255,255,.15);overflow:hidden}
   #stamina-fill{height:100%;width:100%;background:linear-gradient(90deg,#ff9a2e,#ff2e2e);box-shadow:0 0 10px var(--red-glow);transition:width .1s}
   .health{margin-top:5px;width:180px;height:6px;border-radius:4px;background:rgba(255,255,255,.15);overflow:hidden}
   #health-fill{height:100%;width:100%;background:linear-gradient(90deg,#54e08a,#2fbf8a);box-shadow:0 0 10px rgba(80,255,160,.55);transition:width .12s,background .2s}
   #health-fill.low{background:linear-gradient(90deg,#ff8a3a,#ff2e2e);box-shadow:0 0 12px rgba(255,60,40,.75)}
 
-  #mission-hud{left:26px;top:96px;max-width:340px;display:none;background:var(--panel);border:1px solid rgba(255,215,94,.25);
+  #mission-hud{left:26px;top:162px;max-width:316px;display:none;background:var(--panel);border:1px solid rgba(255,215,94,.25);
     border-left:3px solid var(--gold);border-radius:10px;padding:10px 14px;backdrop-filter:blur(8px);transition:opacity .2s}
   #mission-hud.show{display:block}
   #mission-hud .mh-title{font-size:13px;letter-spacing:2px;color:#ffe6a8;display:flex;align-items:center;gap:7px}
@@ -103,7 +103,7 @@
   #mission-hud .mh-time.urgency{color:#ff8f7a;animation:blink 1s steps(2) infinite}
   @keyframes blink{50%{opacity:.35}}
 
-  #alert-banner{left:50%;top:120px;transform:translateX(-50%);display:none;font-size:13px;letter-spacing:3px;color:#ffe1dc;
+  #alert-banner{left:50%;top:132px;transform:translateX(-50%);display:none;font-size:13px;letter-spacing:3px;color:#ffe1dc;
     background:linear-gradient(90deg,transparent,rgba(220,30,20,.55),transparent);padding:8px 30px;border-radius:999px;
     text-shadow:0 0 12px rgba(255,60,40,.8);animation:alertPulse 1.1s ease-in-out infinite}
   #alert-banner.show{display:block}
@@ -174,7 +174,22 @@
   .card{position:relative;width:min(800px,94vw);max-height:92vh;max-height:calc(100dvh - env(safe-area-inset-top,0px) - env(safe-area-inset-bottom,0px) - 20px);
     overflow:auto;-webkit-overflow-scrolling:touch;touch-action:pan-y;background:linear-gradient(160deg,rgba(22,28,40,.92),rgba(8,11,18,.94));
     border:1px solid var(--panel-border);border-radius:18px;padding:24px 32px;box-shadow:0 30px 90px rgba(0,0,0,.7),inset 0 1px 0 rgba(255,255,255,.08)}
-  #menu .card{padding:20px 28px}
+  #menu .card{width:min(1040px,96vw);padding:13px 22px 12px}
+  #menu .tag{font-size:10.5px;padding:2px 9px}
+  #menu h1{font-size:min(32px,6.4vw);margin-top:3px}
+  #menu .subtitle{margin-top:2px;font-size:11.5px;letter-spacing:4px}
+  #menu .divider{margin:6px 0}
+  #menu .section-title{margin:6px 0 4px;font-size:11.5px;letter-spacing:2.4px}
+  #menu .amui-menu-hero{margin:7px 0 4px;padding:8px 13px}
+  #menu .me-story-card{margin:4px 0 7px;padding:8px 13px}
+  #menu .desktop-keys{grid-template-columns:1fr 1fr;gap:3px 10px;font-size:11px;line-height:1.38}
+  #menu .desktop-keys>div{white-space:nowrap}
+  #menu .keys b{min-width:auto;margin-right:2px}
+  #menu .keys kbd{padding:1px 5px;margin-right:4px;font-size:10.5px}
+  #menu #btn-start{padding:10px 34px;font-size:15.5px;letter-spacing:4px}
+  #menu #btn-net{padding:6px 12px;font-size:12px}
+  #menu #track-list{max-height:92px}
+  #menu .track{font-size:11.5px;padding:3px 7px}
   h1{font-size:min(44px,8vw);font-weight:800;letter-spacing:4px;line-height:.95}
   h1 .edge{color:var(--red-glow);text-shadow:0 0 24px rgba(255,50,50,.55)}
   .subtitle{margin-top:5px;font-size:13px;letter-spacing:5px;color:var(--dim)}
@@ -218,13 +233,14 @@
   .track.playing{color:var(--cyan);background:rgba(90,215,255,.08)}
   .section-title{font-size:12.5px;letter-spacing:3px;color:var(--cyan);margin:11px 0 5px;text-transform:uppercase}
   .grid2{display:grid;grid-template-columns:1fr 1fr;gap:0 28px}
-  .menu-grid{display:grid;grid-template-columns:1.12fr 1fr 1.02fr;gap:0 24px}
-  #menu .settings-row input[type=range]{width:104px}
-  #menu .settings-row input[type=text]{width:100%}
-  #menu .settings-row select{max-width:138px;font-size:11.5px;padding:5px 6px}
-  #menu .settings-row{font-size:12px;gap:8px}
+  .menu-grid{display:grid;grid-template-columns:1.38fr 0.92fr 0.96fr;gap:0 20px}
+  #menu .settings-row{font-size:11.5px;gap:6px;margin:2px 0;min-height:22px}
+  #menu .settings-row input[type=range]{width:100px;height:14px}
+  #menu .settings-row input[type=text]{width:100%;padding:4px 8px;font-size:11.5px}
+  #menu .settings-row select{max-width:136px;font-size:11px;padding:3px 6px}
+  #menu .settings-row input[type=checkbox]{width:14px;height:14px}
   #menu .settings-row label{white-space:nowrap;letter-spacing:1px}
-  @media (max-width:900px){.menu-grid{grid-template-columns:1fr 1fr}}
+  @media (max-width:960px){.menu-grid{grid-template-columns:1fr 1fr}#menu .desktop-keys{grid-template-columns:1fr}}
   .mcard{border:1px solid rgba(255,255,255,.08);border-left:3px solid rgba(255,255,255,.18);border-radius:10px;padding:11px 13px;margin-bottom:9px;
     background:rgba(255,255,255,.025);transition:background .12s,border-color .12s}
   .mcard:hover{background:rgba(255,255,255,.055);border-color:rgba(90,215,255,.35)}
@@ -540,6 +556,7 @@
   #emote-wheel{grid-template-columns:repeat(3,minmax(0,1fr));width:min(330px,calc(100vw - max(24px, env(safe-area-inset-left) + env(safe-area-inset-right))));max-height:calc(100dvh - 28px);overflow:auto;touch-action:pan-y;overscroll-behavior:contain}
   #power-hud{position:fixed;left:50%;top:calc(max(66px,env(safe-area-inset-top) + 44px) + 16px);transform:translateX(-50%);z-index:12;pointer-events:none;padding:9px 13px 8px;
     width:min(294px,calc(100vw - 28px));background:rgba(9,17,26,.92);border:1px solid rgba(255,196,106,.52);border-radius:10px;color:#f7f2e9;font-size:13px}
+  #power-hud.hidden{display:none !important}
   #power-hud .power-row{display:flex;align-items:center;justify-content:space-between;gap:12px}
   #power-clock{font-variant-numeric:tabular-nums;color:#ffd48c}
   #power-hud.urgent #power-clock{color:#ff8778}
@@ -688,7 +705,7 @@ setTimeout(function () {
   <div class="focusbar" id="focus-wrap"><div id="focus-fill"></div></div>
   <div id="dash-chip" class="ready">💨 瞬步就绪 [X]</div>
   <div id="state-label">RUNNER</div>
-  <div id="hint-line">WASD 移动 · SPACE 跳/翻越 · C 滑铲/完美翻滚 · X 瞬步 · V 焦点慢动作<br>F 缴械 · B 表情 · Z 战术信标 · U 社交/传送 · , 高级设置 · T 计时挑战</div>
+  <div id="hint-line">WASD 移动 · SPACE 跳/翻越 · C 滑铲/完美翻滚 · X 瞬步 · V 焦点慢动作<br>F 动量近战/红闪缴械 · H 进阶音乐 · B 表情 · Z 战术信标 · U 社交/传送 · , 高级设置 · T 计时挑战</div>
 </div>
 
 <div id="flow-box" class="hud">
@@ -701,7 +718,7 @@ setTimeout(function () {
 
 <div id="menu" class="overlay">
   <div class="card">
-    <div class="tag">ULTRA EDITION · 6套光照 · 12首动态BGM · 焦点慢动作 · 联机竞速 · 手柄/触屏</div>
+    <div class="tag">ULTRA EDITION · 6章主线剧情 · 4类敌军缴械 · 真实镜头调度 · 8首母带进阶音乐</div>
     <h1>MIRROR<span class="edge">'S EDGE</span></h1>
     <div class="subtitle">镜 之 边 缘 · 开 放 世 界 跑 酷</div>
     <div class="divider"></div>
@@ -709,21 +726,21 @@ setTimeout(function () {
       <div>
         <div class="section-title">跑酷操作 · MOVE</div>
         <div class="keys desktop-keys">
-          <div><kbd>W A S D</kbd><b>移动</b></div>
-          <div><kbd>鼠标</kbd><b>视角</b></div>
+          <div><kbd>WASD</kbd><b>移动</b> · <kbd>鼠标</kbd><b>视角</b></div>
           <div><kbd>SHIFT</kbd><b>冲刺</b> · <kbd>Q</kbd><b>180° 急转</b></div>
-          <div><kbd>SPACE</kbd><b>跳跃 / 蹬墙跳 / 翻越</b></div>
-          <div><kbd>C</kbd>/<kbd>CTRL</kbd><b>滑铲 / 蹲下</b></div>
+          <div><kbd>SPACE</kbd><b>跳 / 翻越 / 蹬墙跳</b></div>
+          <div><kbd>C</kbd>/<kbd>CTRL</kbd><b>滑铲 / 蹲 / 翻滚</b></div>
           <div><kbd>E</kbd><b>滑索 / 攀爬管道</b></div>
-          <div><kbd>X</kbd><b>瞬步爆发</b> · <kbd>V</kbd><b>焦点慢动作</b></div>
-          <div><kbd>F</kbd><b>近战缴械</b> · <kbd>B</kbd><b>表情</b> · <kbd>Z</kbd><b>信标</b></div>
-          <div><kbd>U</kbd><b>社交/传送</b> · <kbd>,</kbd><b>高级设置</b></div>
-          <div><kbd>T</kbd><b>计时挑战（含幽灵）</b></div>
-          <div><kbd>G</kbd><b>幽灵</b> · <kbd>R</kbd><b>返回安全点</b></div>
-          <div><kbd>J</kbd><b>任务板</b> · <kbd>K</kbd><b>技能</b></div>
-          <div><kbd>O</kbd><b>记录 / 成就 / 排行</b></div>
-          <div><kbd>M</kbd>/<kbd>N</kbd><b>音乐</b> · <kbd>L</kbd><b>光照</b></div>
-          <div><kbd>ENTER</kbd><b>聊天</b> · <kbd>ESC</kbd><b>暂停</b></div>
+          <div><kbd>X</kbd><b>瞬步</b> · <kbd>V</kbd><b>焦点慢动作</b></div>
+          <div><kbd>F</kbd><b>近战 / 红闪缴械</b></div>
+          <div><kbd>B</kbd><b>表情</b> · <kbd>Z</kbd><b>战术信标</b></div>
+          <div><kbd>J</kbd><b>剧情/任务</b> · <kbd>K</kbd><b>技能</b></div>
+          <div><kbd>U</kbd><b>社交/传送</b> · <kbd>,</kbd><b>设置</b></div>
+          <div><kbd>T</kbd><b>计时挑战</b> · <kbd>G</kbd><b>幽灵</b></div>
+          <div><kbd>O</kbd><b>记录/排行</b> · <kbd>R</kbd><b>安全点</b></div>
+          <div><kbd>M</kbd>/<kbd>N</kbd><b>音乐</b> · <kbd>H</kbd><b>进阶音乐</b></div>
+          <div><kbd>L</kbd><b>光照</b> · <kbd>ENTER</kbd><b>聊天</b></div>
+          <div><kbd>ESC</kbd>/<kbd>P</kbd><b>暂停菜单</b></div>
         </div>
         <div class="keys touch-keys">
           <div><kbd>左摇杆</kbd><b>移动 · 推到底冲刺</b></div>
@@ -777,13 +794,13 @@ setTimeout(function () {
         <div class="settings-row"><label>BGM 音量</label><input id="set-music-volume" type="range" min="0" max="1" step="0.05" value="0.42"></div>
       </div>
     </div>
-    <div style="text-align:center;margin-top:12px;display:flex;flex-wrap:wrap;justify-content:center;gap:10px;align-items:center">
+    <div style="text-align:center;margin-top:8px;display:flex;flex-wrap:wrap;justify-content:center;gap:10px;align-items:center">
       <button id="btn-start" class="btn" style="margin-top:0">点击开始</button>
       <button type="button" id="btn-open-settings-menu" class="btn ghost small">⚙ 高级设置中心</button>
       <button type="button" id="btn-start-power" class="btn ghost small">城市复电</button>
     </div>
     <div style="text-align:center">
-      <div id="menu-best" style="margin-top:9px;font-size:12px;color:#66748a;letter-spacing:1px">红色 = 跑者视觉 · 支持触屏与键鼠 · 追捕中可近战缴械触发反应时间</div>
+      <div id="menu-best" style="margin-top:5px;font-size:11.5px;color:#66748a;letter-spacing:1px">红色 = 跑者视觉 · 支持触屏与键鼠 · 追捕中可近战缴械触发反应时间</div>
     </div>
 
   </div>
@@ -951,6 +968,11 @@ setTimeout(function () {
       </select></div>
       <div class="settings-row"><label>实时昼夜流转（自动切换时段）</label><input id="uset-daycycle" type="checkbox"></div>
       <div class="settings-row"><label>极速风线特效</label><input id="uset-speedlines" type="checkbox" checked></div>
+      <div class="settings-row"><label for="uset-campreset">跑步镜头调度模式</label><select id="uset-campreset">
+        <option value="realistic">真实 · 完整跑酷镜头调度</option>
+        <option value="mild">柔和 · 轻度防晕动</option>
+        <option value="off">稳定 · 关闭晃动与倾侧</option>
+      </select></div>
       <div class="settings-row"><label for="uset-headbob">跑步与翻滚镜头幅度</label><input id="uset-headbob" type="range" min="0" max="1.4" step="0.1" value="1"></div>
       <div class="settings-row"><label>冲刺动态视野（FOV）幅度</label><input id="uset-dynfov" type="range" min="0" max="1.5" step="0.1" value="1"></div>
       <div class="settings-row"><label>顶部方位指南针</label><input id="uset-compass" type="checkbox" checked></div>

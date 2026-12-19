@@ -1,5 +1,5 @@
 import * as THREE from '../vendor/three.module.js';
-import { clamp, damp, dampAngle, PHYS } from './util.js';
+import { clamp, lerp, damp, dampAngle, PHYS } from './util.js';
 import { audio } from './audio.js';
 import { skillEffect } from './profile.js';
 
@@ -19,6 +19,15 @@ import { skillEffect } from './profile.js';
 const notZone = (b) => b.kind !== 'zone';
 const isVaultable = (b) => b.kind === 'solid' && !b.street && !b.building;
 const isMantleable = (b) => b.kind === 'solid' && b.mantle === true;
+
+const TWO_PI = Math.PI * 2;
+const HALF_PI = Math.PI * 0.5;
+const THREE_HALF_PI = Math.PI * 1.5;
+
+function smoothstep(edge0, edge1, x) {
+  const t = clamp((x - edge0) / (edge1 - edge0), 0, 1);
+  return t * t * (3 - 2 * t);
+}
 
 export function createPlayer(world, hooks) {
   const P = {
@@ -50,7 +59,8 @@ export function createPlayer(world, hooks) {
     airTime: 0,
     impact: 0,
     stepTimer: 0,
-    stepPhase: 0,      /* 0..1 步幅相位，每次落脚归零 → 摄影机起伏与脚步声同相 */
+    stepPhase: 0,      /* 0..1 步幅相位（向后兼容），每次落脚归零 */
+    stridePhase: 0,    /* [0, 2π) 连续完整步态相位：π/2 左脚落脚，3π/2 右脚落脚 */
     stepKick: 0,       /* 落脚冲击（0..1），供摄影机做短促的下沉 + 侧倾脉冲 */
     foot: 0,
     bobTime: 0,
@@ -61,7 +71,22 @@ export function createPlayer(world, hooks) {
     fovKick: 0,
     trauma: 0,
     damageFlash: 0,
+    /* 镜头调度遥测 & 事件队列 */
+    speedNorm: 0,
+    localVelX: 0,
+    localVelZ: 0,
+    accelZ: 0,
+    yawRate: 0,
+    wallSide: 0,       /* +1 墙在右侧，-1 墙在左侧，0 非蹬墙跑 */
+    wallNormal: new THREE.Vector3(),
+    slideSide: 1,      /* -1 | +1 滑铲倾侧方向 */
+    vaultSide: 1,      /* -1 | +1 翻越/攀抓撑手侧 */
+    turnDir: 1,        /* -1 | +1 180° 急转方向 */
+    lastFallSpeed: 0,
+    stateProgress: 0,  /* 0..1 动作归一化进度（vault/mantle/slide/roll/turn/climb/zipline/wallrun） */
+    camEvents: [],
     climbStepAcc: 0,
+    climbFoot: 0,
     slideSoundAcc: 0,
     wallCooldown: 0,
     onBounce: false,
@@ -77,7 +102,17 @@ export function createPlayer(world, hooks) {
 
   let jumpQueued = false;
   let interactTimer = 0;
+  let vaultBoostWindow = 0;
+  let lastYaw = P.yaw;
+  let lastVelX = 0;
+  let lastVelZ = 0;
   P.physSteps = 0;
+
+  function pushCamEvent(type, data = null) {
+    if (P.camEvents.length >= 32) P.camEvents.shift();
+    P.camEvents.push(data ? Object.assign({ type }, data) : { type });
+  }
+  P.pushCamEvent = pushCamEvent;
 
   /* 零分配热路径：所有逐帧运算复用同一批临时向量 */
   const _fwd = new THREE.Vector3();
@@ -89,6 +124,55 @@ export function createPlayer(world, hooks) {
   const forwardVec = () => { _fwd.set(-Math.sin(P.yaw), 0, -Math.cos(P.yaw)); return _fwd; };
   const rightVec = () => { _right.set(Math.cos(P.yaw), 0, -Math.sin(P.yaw)); return _right; };
   const horizSpeed = () => Math.hypot(P.vel.x, P.vel.z);
+
+  /* 计算墙面位于玩家左侧(-1)还是右侧(+1)：
+     wallNormal 从墙面指向开放空间（远离墙面），
+     若 wallNormal · right > 0，法线指向右侧 → 墙在左侧(-1)；
+     若 wallNormal · right < 0，法线指向左侧 → 墙在右侧(+1)。 */
+  function computeWallSide(normal, tangent) {
+    if (!normal) return 0;
+    const rv = rightVec();
+    let d = normal.x * rv.x + normal.z * rv.z;
+    if (Math.abs(d) < 0.15 && tangent) {
+      /* 若玩家视线短暂偏向墙内，用跑道切向推导出的右向量 (-tz, 0, tx) 兜底 */
+      d = normal.x * (-tangent.z) + normal.z * tangent.x;
+    }
+    if (d > 0) return -1;
+    if (d < 0) return 1;
+    return -1;
+  }
+
+  /* 步态相位推进：连续 [0, 2π) 生物力学时钟，π/2 触发左脚，3π/2 触发右脚 */
+  function advanceStrideClock(dt, hs, isWallrun = false) {
+    const speedNorm = clamp(hs / PHYS.SPRINT_SPEED, 0, 1.3);
+    const baseHz = lerp(1.65, 2.85, smoothstep(0.08, 1.0, speedNorm));
+    const stepHz = isWallrun ? Math.max(baseHz, 3.05) : (P.moveState === 'crouch' ? baseHz * 0.86 : baseHz);
+    const omega = Math.PI * stepHz;
+    const prev = P.stridePhase;
+    const rawNext = prev + omega * dt;
+    const next = rawNext % TWO_PI;
+    const crossedLeft = (prev < HALF_PI && rawNext >= HALF_PI) || rawNext >= TWO_PI + HALF_PI;
+    const crossedRight = (prev < THREE_HALF_PI && rawNext >= THREE_HALF_PI) || rawNext >= TWO_PI + THREE_HALF_PI;
+    P.stridePhase = next;
+    /* 向后兼容字段：stepPhase 在每次落脚 trough 处归零并在 [0, 1) 推进，bobTime 同步步频 */
+    const sinceTrough = ((next - HALF_PI) % Math.PI + Math.PI) % Math.PI;
+    P.stepPhase = sinceTrough / Math.PI;
+    P.bobTime += omega * dt * 0.87;
+    P.stepTimer = (1 - P.stepPhase) / Math.max(0.5, stepHz);
+
+    if (crossedLeft) {
+      P.foot = 0;
+      P.stepKick = clamp(speedNorm, 0.25, 1);
+      audio.footstep(isWallrun ? 'metal' : P.surface, isWallrun ? hs * 0.72 : hs, 0);
+      pushCamEvent('footstep', { side: -1, speedNorm, wall: isWallrun });
+    }
+    if (crossedRight) {
+      P.foot = 1;
+      P.stepKick = clamp(speedNorm, 0.25, 1);
+      audio.footstep(isWallrun ? 'metal' : P.surface, isWallrun ? hs * 0.72 : hs, 1);
+      pushCamEvent('footstep', { side: 1, speedNorm, wall: isWallrun });
+    }
+  }
 
   function queueJump() { jumpQueued = true; }
   function queueInteract() { interactTimer = 0.32; P.interactTimer = 0.32; }
@@ -249,6 +333,7 @@ export function createPlayer(world, hooks) {
     P.momentum = 1.0;
     P.fovKick = Math.max(P.fovKick, 8.5);
     P.trauma = Math.max(P.trauma, 0.22);
+    pushCamEvent('dash', { pad: false });
     audio.dash();
     gain(75, 'FOCUS DASH');
     world.burst(new THREE.Vector3(P.pos.x, P.pos.y + 1.0, P.pos.z), 0x5ad7ff, 18, { life: 0.45, spread: 2.6, upBias: 0.3, gravity: 2, additive: true, size: 0.14 });
@@ -261,6 +346,8 @@ export function createPlayer(world, hooks) {
 
   function doJump() {
     const wasSlide = P.moveState === 'slide';
+    const fromVault = vaultBoostWindow > 0;
+    vaultBoostWindow = 0;
     if (P.moveState === 'crouch' || wasSlide) {
       P.moveState = 'normal';
       P.slide = null;
@@ -285,12 +372,15 @@ export function createPlayer(world, hooks) {
     P.coyote = 0;
     P.jumpBuffer = 0;
     P.fallStartY = P.pos.y;
+    pushCamEvent('jump', { fromWall: false, fromSlide: wasSlide, fromVault });
     stat('jumps');
     world.burst(new THREE.Vector3(P.pos.x, P.pos.y + 0.08, P.pos.z), wasSlide ? 0x5ad7ff : 0xd8dee2, 12, { life: 0.4, spread: 1.2, upBias: 0.4, gravity: 3 });
   }
 
   function startVault(v) {
     const sp0 = horizSpeed();
+    const mv = hooks.getMoveInput();
+    P.vaultSide = Math.abs(mv.x) > 0.2 ? (mv.x > 0 ? 1 : -1) : (P.foot ? -1 : 1);
     setState('vault');
     P.vel.set(0, 0, 0);
     const n = v.hit.normal;
@@ -299,6 +389,7 @@ export function createPlayer(world, hooks) {
     if (Math.abs(n.x) > 0.5) tx = n.x < 0 ? box.max.x + PHYS.PLAYER_RADIUS + 0.05 : box.min.x - PHYS.PLAYER_RADIUS - 0.05;
     if (Math.abs(n.z) > 0.5) tz = n.z < 0 ? box.max.z + PHYS.PLAYER_RADIUS + 0.05 : box.min.z - PHYS.PLAYER_RADIUS - 0.05;
     P.vault = { start: P.pos.clone(), end: new THREE.Vector3(tx, P.pos.y, tz), top: v.top, t: 0, dur: 0.5, enterSpeed: sp0 };
+    pushCamEvent('vaultStart', { side: P.vaultSide });
     stat('vaults');
     gain(60, 'VAULT');
     audio.vault();
@@ -306,9 +397,11 @@ export function createPlayer(world, hooks) {
   }
 
   function startMantle(ledge) {
+    P.vaultSide = P.foot ? -1 : 1;
     setState('mantle');
     P.vel.set(0, 0, 0);
     P.mantle = { start: ledge.start.clone(), end: ledge.end.clone(), t: 0, dur: 0.52, normal: ledge.normal };
+    pushCamEvent('mantleStart', { side: P.vaultSide });
     stat('mantles');
     gain(70, 'MANTLE');
     audio.mantle();
@@ -316,12 +409,19 @@ export function createPlayer(world, hooks) {
   }
 
   function enterSlide() {
+    const mv = hooks.getMoveInput();
+    P.slideSide = Math.abs(mv.x) > 0.2 ? (mv.x > 0 ? 1 : -1)
+      : (Math.abs(P.localVelX) > 0.8 ? (P.localVelX > 0 ? 1 : -1) : (P.foot ? 1 : -1));
     setState('slide');
     /* 不再凭空提速：滑铲只保留进入时的真实速度（原为 clamp(hs,8.2,14.2)，会白送速度） */
     const sp = clamp(horizSpeed(), 7.2, 14.2);
-    P.slide = { dir: new THREE.Vector3(P.vel.x, 0, P.vel.z).normalize(), time: 1.0, speed: sp };
+    const dir = new THREE.Vector3(P.vel.x, 0, P.vel.z);
+    if (dir.lengthSq() < 1e-6) dir.copy(forwardVec());
+    else dir.normalize();
+    P.slide = { dir, time: 1.0, dur: 1.0, speed: sp };
     P.vel.x = P.slide.dir.x * sp;
     P.vel.z = P.slide.dir.z * sp;
+    pushCamEvent('slideStart', { side: P.slideSide });
     stat('slides');
     gain(40, 'SLIDE');
     audio.startLoop('slide', 0.05);
@@ -333,10 +433,13 @@ export function createPlayer(world, hooks) {
   function enterWallrun(zone) {
     setState('wallrun');
     P.wallrun = { zone, time: 0 };
+    P.wallNormal.copy(zone.wallNormal);
+    P.wallSide = computeWallSide(zone.wallNormal, zone.tangent);
     const sp = Math.max(PHYS.SPRINT_SPEED, horizSpeed() * 0.95);
     P.vel.set(zone.tangent.x * sp, Math.min(P.vel.y, 1.2), zone.tangent.z * sp);
     P.fallStartY = P.pos.y;
     P.wallCooldown = 0;
+    pushCamEvent('wallrunStart', { side: P.wallSide });
     stat('wallruns');
     gain(120, 'WALLRUN');
     audio.startLoop('wall', 0.05);
@@ -346,6 +449,7 @@ export function createPlayer(world, hooks) {
 
   function wallJump(auto) {
     const z = P.wallrun ? P.wallrun.zone : null;
+    const prevWallSide = P.wallSide || (z ? computeWallSide(z.wallNormal, z.tangent) : -1);
     const normal = z ? z.wallNormal : forwardVec().negate();
     const tangent = z ? z.tangent : new THREE.Vector3(P.vel.x, 0, P.vel.z).normalize();
     const speed = Math.max(11.2, horizSpeed());
@@ -360,9 +464,12 @@ export function createPlayer(world, hooks) {
     P.coyote = 0;
     P.fallStartY = P.pos.y;
     P.wallrun = null;
+    P.wallSide = 0;
+    P.wallNormal.set(0, 0, 0);
     P.wallCooldown = PHYS.WALLRUN_COOLDOWN;
     P.fovKick = 4.5;
     P.trauma = Math.max(P.trauma, 0.16);
+    pushCamEvent('wallJump', { side: prevWallSide, auto: !!auto });
     if (!auto) gain(100, 'WALL-JUMP');
     audio.stopLoop('wall', 0.12);
     audio.walljump();
@@ -372,10 +479,13 @@ export function createPlayer(world, hooks) {
   }
 
   function startTurn(dirSign) {
-    P.turn = { t: 0, dur: 0.24, from: P.yaw, to: P.yaw + Math.PI * dirSign };
+    const dir = dirSign >= 0 ? 1 : -1;
+    P.turnDir = dir;
+    P.turn = { t: 0, dur: 0.24, from: P.yaw, to: P.yaw + Math.PI * dir };
     P.stateTime = 0;
     P.moveState = 'turn';
     P.fovKick = 2.5;
+    pushCamEvent('quickTurn', { dir });
   }
 
   /* ------------------------------------------------------ 更新子状态 */
@@ -403,12 +513,13 @@ export function createPlayer(world, hooks) {
     const e = t < 0.5 ? 2 * t * t : 1 - Math.pow(-2 * t + 2, 2) / 2;
     P.pos.lerpVectors(v.start, v.end, e);
     P.pos.y = v.start.y + Math.sin(t * Math.PI) * Math.max(0.55, (v.top - v.start.y) + 0.44);
-    P.rollAnim = Math.sin(t * Math.PI) * 0.18;
+    P.rollAnim = Math.sin(t * Math.PI) * 0.14 * P.vaultSide;
     if (t >= 1) {
       P.pos.copy(v.end);
       P.vault = null;
       P.moveState = 'normal';
       P.grounded = true;
+      vaultBoostWindow = 0.28;
       const sp = clamp(Math.max(v.enterSpeed * 0.96, 7.0), 7.0, 13.2);
       const f = forwardVec();
       P.vel.set(f.x * sp, 0, f.z * sp);
@@ -429,7 +540,12 @@ export function createPlayer(world, hooks) {
     P.pos.z = cd.z;
     P.vel.set(0, speed, 0);
     P.climbStepAcc += Math.abs(speed) * dt;
-    if (P.climbStepAcc > 1.5) { P.climbStepAcc = 0; audio.climbStep(); }
+    if (P.climbStepAcc > 1.5) {
+      P.climbStepAcc = 0;
+      P.climbFoot ^= 1;
+      audio.climbStep();
+      pushCamEvent('climbStep', { side: P.climbFoot ? 1 : -1, dir: speed >= 0 ? 1 : -1 });
+    }
     if (P.pos.y >= cd.topY - 0.12 && up) {
       P.pos.copy(cd.dismount);
       P.vel.set(3.8, 0, 0);
@@ -456,6 +572,7 @@ export function createPlayer(world, hooks) {
       P.moveState = 'normal';
       P.grounded = false;
       P.vel.set(-4.6, 4.6, 0);
+      pushCamEvent('jump', { fromWall: true, fromSlide: false, fromVault: false });
       audio.stopLoop('wall', 0.15);
     }
     P.pos.y = clamp(P.pos.y, cd.baseY - 0.1, cd.topY + 0.4);
@@ -494,6 +611,7 @@ export function createPlayer(world, hooks) {
     P.vel.set(vx, vy, vz);
     P.fallStartY = P.pos.y;
     P.fovKick = 4;
+    pushCamEvent('jump', { fromWall: false, fromSlide: false, fromVault: false, fromZip: true });
     if (gainPts) gain(gainPts, label);
     audio.stopLoop('zip', 0.25);
     audio.walljump();
@@ -554,7 +672,7 @@ export function createPlayer(world, hooks) {
     const t = P.turn;
     t.t += dt;
     const k = clamp(t.t / t.dur, 0, 1);
-    const e = 1 - Math.pow(1 - k, 3);
+    const e = 1 - Math.pow(1 - k, 4);
     const yaw = t.from + (t.to - t.from) * e;
     _zipTmp.set(-Math.sin(yaw), 0, -Math.cos(yaw));
     const sp = Math.max(6.5, horizSpeed());
@@ -604,11 +722,16 @@ export function createPlayer(world, hooks) {
     if (P.moveState === 'wallrun') {
       const z = P.wallrun ? P.wallrun.zone : null;
       const n = z ? z.wallNormal : null;
+      const prevSide = P.wallSide || 1;
       wallJump(false);
-      P.camTurn = {
-        t: 0, dur: 0.2, from: P.yaw,
-        to: n ? Math.atan2(-n.x, -n.z) : P.yaw + Math.PI,
-      };
+      const targetYaw = n ? Math.atan2(-n.x, -n.z) : P.yaw + Math.PI;
+      let delta = (targetYaw - P.yaw) % TWO_PI;
+      if (delta > Math.PI) delta -= TWO_PI;
+      if (delta < -Math.PI) delta += TWO_PI;
+      const dir = delta !== 0 ? (delta > 0 ? 1 : -1) : prevSide;
+      P.turnDir = dir;
+      P.camTurn = { t: 0, dur: 0.22, from: P.yaw, to: P.yaw + delta };
+      pushCamEvent('quickTurn', { dir });
       return;
     }
     if (P.moveState === 'normal' && P.grounded && horizSpeed() > 7.5) {
@@ -617,8 +740,10 @@ export function createPlayer(world, hooks) {
       return;
     }
     if (P.moveState === 'normal' || P.moveState === 'crouch') {
-      P.camTurn = { t: 0, dur: 0.2, from: P.yaw, to: P.yaw + Math.PI };
+      P.turnDir = 1;
+      P.camTurn = { t: 0, dur: 0.22, from: P.yaw, to: P.yaw + Math.PI };
       P.fovKick = Math.max(P.fovKick, 1.8);
+      pushCamEvent('quickTurn', { dir: 1 });
       audio.whoosh();
     }
   }
@@ -642,9 +767,24 @@ export function createPlayer(world, hooks) {
     P.perfectRollWindow = 0;
     P.onBounce = false;
     P.stepPhase = 0;
+    P.stridePhase = 0;
     P.stepKick = 0;
     P.landDip = 0;
     P.landVel = 0;
+    P.speedNorm = 0;
+    P.localVelX = 0;
+    P.localVelZ = 0;
+    P.accelZ = 0;
+    P.yawRate = 0;
+    P.wallSide = 0;
+    P.wallNormal.set(0, 0, 0);
+    P.lastFallSpeed = 0;
+    P.stateProgress = 0;
+    P.camEvents.length = 0;
+    vaultBoostWindow = 0;
+    lastYaw = P.yaw;
+    lastVelX = 0;
+    lastVelZ = 0;
     jumpQueued = false;
     interactTimer = 0;
     stopLoops();
@@ -669,25 +809,43 @@ export function createPlayer(world, hooks) {
     P.grounded = false;
     P.fallStartY = y;
     P.perfectRollWindow = 0;
+    P.stridePhase = 0;
+    P.stepPhase = 0;
+    P.stepKick = 0;
+    P.speedNorm = 0;
+    P.localVelX = 0;
+    P.localVelZ = 0;
+    P.accelZ = 0;
+    P.yawRate = 0;
+    P.wallSide = 0;
+    P.wallNormal.set(0, 0, 0);
+    P.lastFallSpeed = 0;
+    P.stateProgress = 0;
+    P.camEvents.length = 0;
+    vaultBoostWindow = 0;
+    lastYaw = yaw;
+    lastVelX = 0;
+    lastVelZ = 0;
     stopLoops();
     P.lastSafe.pos.set(x, y + 0.02, z);
     P.lastSafe.yaw = yaw;
   }
 
   /* ------------------------------------------------------ 主更新 */
-  function update(dt) {
+  function stepPhysics(dt) {
     P.physSteps++;
     if (P.wallCooldown > 0) P.wallCooldown -= dt;
     if (P.dashCd > 0) P.dashCd = Math.max(0, P.dashCd - dt);
     if (P.boostCd > 0) P.boostCd = Math.max(0, P.boostCd - dt);
     if (P.updraftSoundCd > 0) P.updraftSoundCd = Math.max(0, P.updraftSoundCd - dt);
     if (P.perfectRollWindow > 0) P.perfectRollWindow = Math.max(0, P.perfectRollWindow - dt);
+    if (vaultBoostWindow > 0) vaultBoostWindow = Math.max(0, vaultBoostWindow - dt);
     if (interactTimer > 0) interactTimer -= dt;
     P.interactTimer = interactTimer;
     if (P.camTurn) {
       P.camTurn.t += dt;
       const k = clamp(P.camTurn.t / P.camTurn.dur, 0, 1);
-      const e = 1 - Math.pow(1 - k, 3);
+      const e = 1 - Math.pow(1 - k, 4);
       P.yaw = P.camTurn.from + (P.camTurn.to - P.camTurn.from) * e;
       if (k >= 1) P.camTurn = null;
     }
@@ -892,9 +1050,12 @@ export function createPlayer(world, hooks) {
       P.wallrun.time += dt;
       const tangent = wz.tangent;
       const normal = wz.wallNormal;
+      P.wallNormal.copy(normal);
+      P.wallSide = computeWallSide(normal, tangent);
       P.yaw = dampAngle(P.yaw, Math.atan2(-tangent.x, -tangent.z), 9.5, dt);
       P.pitch = damp(P.pitch, -0.03, 8, dt);
-      P.roll = damp(P.roll, -0.13, 8, dt);
+      /* 始终远离墙面倾斜：墙在右(+1)→+roll(头向左倾)；墙在左(-1)→-roll(头向右倾) */
+      P.roll = damp(P.roll, P.wallSide * 0.18, 8, dt);
       P.vel.x = tangent.x * PHYS.SPRINT_SPEED;
       P.vel.z = tangent.z * PHYS.SPRINT_SPEED;
       P.vel.y -= PHYS.WALLRUN_GRAVITY * dt;
@@ -903,6 +1064,7 @@ export function createPlayer(world, hooks) {
       const dist = P.pos.dot(normal) - wz.face.dot(normal);
       P.pos.addScaledVector(normal, PHYS.PLAYER_RADIUS - dist);
       P.grounded = false;
+      advanceStrideClock(dt, PHYS.SPRINT_SPEED, true);
       audio.setLoop('wall', { gain: 0.1, freq: 340 }, 0.08);
       const progress = P.pos.dot(tangent);
       if (jumpQueued) { jumpQueued = false; wallJump(false); }
@@ -927,6 +1089,7 @@ export function createPlayer(world, hooks) {
       P.fallStartY = P.pos.y;
       P.fovKick = 6;
       P.trauma = Math.max(P.trauma, 0.38);
+      pushCamEvent('jump', { fromWall: false, fromSlide: false, fromVault: false, fromSpring: true });
       stat('springs');
       gain(110, 'SPRING');
       audio.spring();
@@ -944,6 +1107,7 @@ export function createPlayer(world, hooks) {
       P.momentum = 1.0;
       P.fovKick = Math.max(P.fovKick, 8.0);
       P.trauma = Math.max(P.trauma, 0.2);
+      pushCamEvent('dash', { pad: true });
       audio.dash();
       gain(95, 'BOOST PAD');
       world.burst(new THREE.Vector3(P.pos.x, P.pos.y + 0.15, P.pos.z), 0x4ef0ff, 18, { life: 0.45, spread: 2.2, upBias: 0.5, gravity: 2, additive: true, size: 0.15 });
@@ -954,6 +1118,7 @@ export function createPlayer(world, hooks) {
     /* 落地结算 */
     if (P.grounded && !wasGrounded) {
       P.impact = Math.max(0, -prevVy);
+      P.lastFallSpeed = P.impact;
       const fallDist = Math.max(0, P.fallStartY - P.pos.y);
       const air = P.airTime;
       P.airTime = 0;
@@ -964,7 +1129,9 @@ export function createPlayer(world, hooks) {
         P.trauma = Math.max(P.trauma, clamp(fallDist / 22, 0.2, 0.7));
         P.fovKick = 5;
       }
-      /* 落地即一次落脚：步频重新起拍，缓冲交给弹簧（带一点回弹） */
+      /* 落地对齐步态最低谷（trough + ε），无缝衔接下一拍蹬伸且不重复触发脚步音效 */
+      P.foot ^= 1;
+      P.stridePhase = (P.foot ? THREE_HALF_PI : HALF_PI) + 0.03;
       P.stepPhase = 0;
       P.stepKick = Math.max(P.stepKick, clamp(P.impact / 12, 0, 1));
       if (P.impact > 4) {
@@ -974,12 +1141,18 @@ export function createPlayer(world, hooks) {
         hooks.onLand(P.impact, P.surface);
         world.burst(new THREE.Vector3(P.pos.x, P.pos.y + 0.06, P.pos.z), 0xd8dee2, Math.min(24, 7 + P.impact), { life: 0.5, spread: 2.4 + P.impact * 0.08, upBias: 0.5, gravity: 5 });
       }
-      if (P.impact > 8.5 && horizSpeed() > 5.8 && (P.perfectRollWindow > 0 || hooks.crouchHeld() || hooks.sprintHeld() || P.impact > 14)) {
+      const willRoll = P.impact > 8.5 && horizSpeed() > 5.8 && (P.perfectRollWindow > 0 || hooks.crouchHeld() || hooks.sprintHeld() || P.impact > 14);
+      const hardLand = P.impact > 10.5 && !willRoll;
+      pushCamEvent('land', { fallSpeed: P.impact, hard: hardLand, rolled: willRoll });
+      if (willRoll) {
+        const mvRoll = hooks.getMoveInput();
+        P.slideSide = Math.abs(mvRoll.x) > 0.2 ? (mvRoll.x > 0 ? 1 : -1) : (P.foot ? 1 : -1);
         P.perfectRollWindow = 0;
         P.moveState = 'roll';
         P.stateTime = 0;
         P.rollAnim = 0;
         P.fovKick = perfect ? 6.5 : 4;
+        pushCamEvent('rollStart', { side: P.slideSide, perfect });
         if (perfect) {
           gain(135, 'PERFECT ROLL');
           audio.perfectRoll();
@@ -1010,21 +1183,15 @@ export function createPlayer(world, hooks) {
 
     if (!P.grounded && wasGrounded) P.fallStartY = P.pos.y;
 
-    /* 脚步（同时也是摄影机的步频时钟：两者共用同一计时器，绝不失步） */
+    /* 脚步：连续生物力学步态相位 [0, 2π)，π/2 左脚 / 3π/2 右脚，声画完全同相 */
     if (P.grounded && P.moveState !== 'slide' && P.moveState !== 'roll' && P.moveState !== 'dead') {
-      const stepSpeed = clamp(hs / 7, 0.35, 1.8);
-      P.stepPhase += dt * stepSpeed / 0.62;
-      P.stepTimer -= dt * stepSpeed;
-      if (P.stepTimer <= 0) {
-        P.stepTimer = 0.62;
-        P.stepPhase = 0;                       /* 落脚：步频相位归零 */
-        P.stepKick = clamp(hs / PHYS.SPRINT_SPEED, 0, 1);
-        P.foot ^= 1;
-        audio.footstep(P.surface, hs, P.foot);
+      if (hs > 0.35) {
+        advanceStrideClock(dt, hs, false);
+      } else {
+        P.stepKick = Math.max(0, P.stepKick - dt * 6);
       }
     } else if (!P.grounded) {
-      P.stepTimer = Math.min(P.stepTimer, 0.2);
-      /* 空中不推进步频，落地时从落脚点重新起拍（见落地结算） */
+      /* 空中不推进步频，落地时从落脚谷底重新起拍（见落地结算） */
       P.stepKick = Math.max(0, P.stepKick - dt * 8);
     }
 
@@ -1040,5 +1207,72 @@ export function createPlayer(world, hooks) {
     if (P.pos.y < -25) die('void');
   }
 
-  return { P, update, respawn, reset, die, teleport, queueJump, queueInteract, quickTurn, triggerDash, queuePerfectRoll };
+  /* 每步必跑：更新所有镜头调度遥测与归一化状态进度 */
+  function updateTelemetry(dt) {
+    if (P.moveState !== 'wallrun') {
+      P.wallSide = 0;
+      P.wallNormal.set(0, 0, 0);
+    }
+    const fwd = forwardVec();
+    const rgt = rightVec();
+    const hs = horizSpeed();
+    P.speedNorm = clamp(hs / PHYS.SPRINT_SPEED, 0, 1.3);
+    P.localVelX = P.vel.x * rgt.x + P.vel.z * rgt.z;
+    P.localVelZ = P.vel.x * fwd.x + P.vel.z * fwd.z;
+
+    /* 真实世界水平加速度投影到当前朝向，避免单纯转头产生假加减速俯仰 */
+    const invDt = 1 / Math.max(dt, 1e-4);
+    const rawAccelZ = clamp(((P.vel.x - lastVelX) * fwd.x + (P.vel.z - lastVelZ) * fwd.z) * invDt, -35, 35);
+    lastVelX = P.vel.x;
+    lastVelZ = P.vel.z;
+    P.accelZ = damp(P.accelZ, rawAccelZ, 10, dt);
+
+    /* 跨帧追踪 yaw 变化率（完整捕获鼠标转向与程序转向） */
+    let dYaw = (P.yaw - lastYaw) % TWO_PI;
+    if (dYaw > Math.PI) dYaw -= TWO_PI;
+    if (dYaw < -Math.PI) dYaw += TWO_PI;
+    lastYaw = P.yaw;
+    P.yawRate = damp(P.yawRate, clamp(dYaw * invDt, -14, 14), 12, dt);
+
+    /* 各跑酷状态的 0..1 归一化进度 */
+    switch (P.moveState) {
+      case 'vault':
+        P.stateProgress = P.vault ? clamp(P.vault.t / Math.max(0.01, P.vault.dur), 0, 1) : 0;
+        break;
+      case 'mantle':
+        P.stateProgress = P.mantle ? clamp(P.mantle.t / Math.max(0.01, P.mantle.dur), 0, 1) : 0;
+        break;
+      case 'slide':
+        P.stateProgress = P.slide ? clamp(1 - P.slide.time / Math.max(0.01, P.slide.dur || 1.0), 0, 1) : 0;
+        break;
+      case 'roll':
+        P.stateProgress = clamp(P.stateTime / PHYS.ROLL_DURATION, 0, 1);
+        break;
+      case 'turn':
+        P.stateProgress = P.turn ? clamp(P.turn.t / Math.max(0.01, P.turn.dur), 0, 1) : 0;
+        break;
+      case 'climb':
+        P.stateProgress = P.climb
+          ? clamp((P.pos.y - P.climb.data.baseY) / Math.max(0.1, P.climb.data.topY - P.climb.data.baseY), 0, 1)
+          : 0;
+        break;
+      case 'zipline':
+        P.stateProgress = P.zipline ? clamp(P.zipline.s / Math.max(0.1, P.zipline.len), 0, 1) : 0;
+        break;
+      case 'wallrun':
+        P.stateProgress = P.wallrun ? clamp(P.wallrun.time / Math.max(0.1, skillEffect.wallrunTime()), 0, 1) : 0;
+        break;
+      default:
+        P.stateProgress = 0;
+        break;
+    }
+  }
+
+  function update(dt) {
+    const safeDt = Math.min(Math.max(dt || 0, 1e-5), 0.05);
+    stepPhysics(safeDt);
+    updateTelemetry(safeDt);
+  }
+
+  return { P, update, respawn, reset, die, teleport, queueJump, queueInteract, quickTurn, triggerDash, queuePerfectRoll, pushCamEvent };
 }

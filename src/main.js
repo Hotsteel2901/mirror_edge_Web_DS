@@ -15,6 +15,9 @@ import { MissionSystem } from './missions.js';
 import { TouchControls } from './touch.js';
 import { UltraSystem } from './ultra.js';
 import { PowerRun } from './power-run.js';
+import { createAdvancedMusicUI } from './advanced-music-ui.js';
+import { createCameraDirector } from './camera.js';
+import { createStoryUI } from './story-ui.js';
 import {
   profile, SKILLS, SKINS, skillLevel, skillCost, buySkill, buySkin, equipSkin,
   addXp, addCredits, rankName, levelProgress, dailyInfo, skinDef, saveProfile, skillEffect,
@@ -188,6 +191,7 @@ scene.add(camera);
 /* 全新图形管线：单一太阳方向 · 纹素吸附阴影 · 天空 PMREM · 大气透视 · ACES 调色 */
 const gfx = new Graphics(renderer, scene, camera);
 camera.layers.enable(1);
+const camDir = createCameraDirector({ baseFov: settings.fov });
 
 /* ------------------------------------------------------- 世界 */
 let world = null;
@@ -195,6 +199,7 @@ let player = null;
 let P = null;
 let combat = null;
 let missions = null;
+let storyUI = null;
 let powerRun = null;
 let missionsOpen = false;
 let shopOpen = false;
@@ -396,6 +401,7 @@ document.addEventListener('keydown', (e) => {
     else if (e.code !== 'Tab' && e.code !== 'Enter' && e.code !== 'Space') e.preventDefault();
     return;
   }
+  if (typeof advMusicUI !== 'undefined' && advMusicUI && advMusicUI.handleKeyDown(e)) return;
   if (e.repeat) {
     if (['Space', 'KeyW', 'KeyA', 'KeyS', 'KeyD', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(e.code)) e.preventDefault();
     return;
@@ -554,6 +560,7 @@ function interact() {
 function respawnPlayer() {
   const recovered = powerRun?.recover(P);
   player.respawn();
+  camDir.reset(settings.fov);
   stats.deaths++;
   if (!recovered) showToast('↻ 返回最近的安全屋顶');
 }
@@ -1214,35 +1221,75 @@ camera.add(arms);
 
 function updateArms(dt, t) {
   const u = arms.userData;
+  const sync = camDir.getArmSync();
   const hs = P ? Math.hypot(P.vel.x, P.vel.z) : 0;
-  const k = clamp(hs / 11, 0, 1.4);
   const st = P ? P.moveState : 'normal';
-  const bob = P ? P.bobTime : 0;
+  const phase = sync.stridePhase || 0;
+  const speedNorm = clamp(sync.speedNorm || (hs / PHYS.SPRINT_SPEED), 0, 1.3);
+  const runFade = P && P.grounded && (st === 'normal' || st === 'crouch')
+    ? clamp((speedNorm - 0.04) / 0.25, 0, 1)
+    : 0;
   const targets = {
     lx: -0.3, ly: -0.38, lz: -0.45, lrx: -0.25,
     rx: 0.3, ry: -0.38, rz: -0.45, rrx: -0.25,
   };
-  if (meleeAnimT > 0) {
-    const k = clamp(meleeAnimT / 0.32, 0, 1);
-    const punch = Math.sin((1 - k) * Math.PI);
-    targets.rx = 0.16; targets.ry = -0.26 - punch * 0.1; targets.rz = -0.66 - punch * 0.18;
-    targets.rrx = -1.35 - punch * 0.85;
-    targets.lx = -0.34; targets.ly = -0.34; targets.lz = -0.4; targets.lrx = -0.22;
+  const hasMelee = sync.meleePunch > 0.01 || meleeAnimT > 0;
+  if (hasMelee) {
+    const punch = sync.meleePunch > 0.01
+      ? sync.meleePunch
+      : Math.sin((1 - clamp(meleeAnimT / 0.30, 0, 1)) * Math.PI);
+    const kind = sync.meleeKind || 'jab';
+    if (kind === 'counterDisarm' || kind === 'disarm') {
+      targets.lx = -0.18; targets.ly = -0.24 - punch * 0.06; targets.lz = -0.68 - punch * 0.20; targets.lrx = -1.45 - punch * 0.72;
+      targets.rx = 0.16; targets.ry = -0.22 - punch * 0.08; targets.rz = -0.72 - punch * 0.22; targets.rrx = -1.55 - punch * 0.78;
+    } else if (kind === 'slideKick' || kind === 'jumpKick' || kind === 'wallKick') {
+      targets.lx = -0.42 - punch * 0.06; targets.ly = -0.42 + punch * 0.08; targets.lz = -0.38; targets.lrx = 0.35 + punch * 0.45;
+      targets.rx = 0.42 + punch * 0.06; targets.ry = -0.42 + punch * 0.08; targets.rz = -0.38; targets.rrx = 0.35 + punch * 0.45;
+    } else if (kind === 'blocked') {
+      targets.lx = -0.36; targets.ly = -0.30; targets.lz = -0.36 + punch * 0.12; targets.lrx = -0.85 + punch * 0.35;
+      targets.rx = 0.28; targets.ry = -0.30; targets.rz = -0.34 + punch * 0.14; targets.rrx = -0.95 + punch * 0.45;
+    } else {
+      targets.rx = 0.16; targets.ry = -0.26 - punch * 0.1; targets.rz = -0.66 - punch * 0.18;
+      targets.rrx = -1.35 - punch * 0.85;
+      targets.lx = -0.34; targets.ly = -0.34; targets.lz = -0.4; targets.lrx = -0.22;
+    }
   }
   else if (st === 'slide' || st === 'roll') { targets.ly = -0.5; targets.ry = -0.5; targets.lz = -0.55; targets.rz = -0.55; targets.lrx = 0.7; targets.rrx = 0.7; }
-  else if (st === 'wallrun') { targets.lx = -0.46; targets.lz = -0.3; targets.lrx = -1.2; targets.rx = 0.34; targets.rrx = Math.sin(bob * 2) * 0.55; }
-  else if (st === 'climb') { targets.ly = -0.2 + Math.sin(bob * 3) * 0.15; targets.ry = -0.2 + Math.sin(bob * 3 + Math.PI) * 0.15; targets.lrx = -2.2; targets.rrx = -2.2; }
+  else if (st === 'wallrun') {
+    const ws = sync.wallSide || (P && P.wallSide) || -1;
+    const wSwing = -Math.sin(phase) * 0.55;
+    if (ws > 0) {
+      /* 墙在右侧：右手扶墙上举，左臂摆动平衡 */
+      targets.rx = 0.46; targets.rz = -0.3; targets.rrx = -1.2;
+      targets.lx = -0.34; targets.lrx = wSwing;
+    } else {
+      /* 墙在左侧：左手扶墙上举，右臂摆动平衡 */
+      targets.lx = -0.46; targets.lz = -0.3; targets.lrx = -1.2;
+      targets.rx = 0.34; targets.rrx = wSwing;
+    }
+  }
+  else if (st === 'climb') {
+    const cPh = camDir.climbPhase || (P ? P.bobTime * 3 : t * 4);
+    targets.ly = -0.2 + Math.sin(cPh) * 0.15;
+    targets.ry = -0.2 + Math.sin(cPh + Math.PI) * 0.15;
+    targets.lrx = -2.2; targets.rrx = -2.2;
+  }
   else if (st === 'zipline') { targets.lx = -0.16; targets.rx = 0.16; targets.ly = -0.18; targets.ry = -0.18; targets.lrx = -2.4; targets.rrx = -2.4; }
   else if (st === 'vault' || st === 'mantle') { targets.lrx = -1.5; targets.rrx = -1.5; targets.lz = -0.55; targets.rz = -0.55; }
   else if (st === 'dead') { targets.ly = -0.7; targets.ry = -0.7; targets.lrx = 0.9; targets.rrx = 0.9; }
   else {
-    /* 跑步摆臂 */
-    const swing = Math.sin(bob * 1.15) * (0.14 + k * 0.5);
-    targets.ly = -0.36 + swing * 0.10;
-    targets.ry = -0.36 - swing * 0.10;
+    /* 步频严格锁相的对侧摆臂（与 CameraDirector.stridePhase 同源） */
+    const swing = -Math.sin(phase) * (0.14 + speedNorm * 0.52) * runFade;
+    const idleBreath = (1 - runFade) * Math.sin(t * Math.PI * 2 * 0.24) * 0.008;
+    targets.ly = -0.36 + swing * 0.10 + idleBreath;
+    targets.ry = -0.36 - swing * 0.10 + idleBreath;
     targets.lrx = -0.3 - swing;
     targets.rrx = -0.3 + swing;
   }
+  /* 落地缓冲重量感同步到双臂 */
+  const landOffset = (sync.landDip || 0) * 0.35;
+  targets.ly += landOffset;
+  targets.ry += landOffset;
   const lam = 12;
   u.left.position.x = damp(u.left.position.x, targets.lx, lam, dt);
   u.left.position.y = damp(u.left.position.y, targets.ly, lam, dt);
@@ -1486,126 +1533,17 @@ function updateSpeedFx(dt) {
 }
 
 /* ------------------------------------------------------- 相机 */
-/* 阴影跟随 / 按需重绘已迁移至 Graphics.update */
-
-/* 摄影机调度状态：全部与物理量分离，状态切换 / 落地时靠阻尼和弹簧过渡，不会跳帧 */
-const CAMFX = {
-  amp: 0,          /* 步频起伏强度 0..1，随速度缓入缓出 */
-  roll: 0, pitch: 0,
-  slideRumble: 0,  /* 滑铲时的低频震动 */
-  airPitch: 0,     /* 空中随垂直速度的轻微俯仰 */
-};
-
-const _camRight = new THREE.Vector3();
+/* 摄影机晃动与跑酷镜头调度全部委托至 src/camera.js (CameraDirector) */
 function updateCamera(dt) {
-  const hs = Math.hypot(P.vel.x, P.vel.z);
-  let targetH = PHYS.PLAYER_HEIGHT, targetEye = PHYS.EYE_HEIGHT;
-  if (P.moveState === 'slide') { targetH = 0.92; targetEye = 0.72; }
-  else if (P.moveState === 'crouch') { targetH = 1.05; targetEye = 0.8; }
-  else if (P.moveState === 'climb') { targetH = 1.7; targetEye = 1.5; }
-  else if (P.moveState === 'zipline') { targetH = 1.5; targetEye = 1.3; }
-  P.height = damp(P.height, targetH, 14, dt);
-  P.eye = damp(P.eye, targetEye, 14, dt);
-
-  /* ---------------- 跑步镜头晃动（步频锁定） ----------------
-     相位直接取自 player 的落脚计时器：每响一声脚步 P.stepPhase 归零，
-     所以起伏、摆动、侧倾与真实脚步声严格同相，速度变了也不会跑拍。
-       · 竖直：每次落脚一次压缩下沉、蹬离后回升（跑步重心的真实曲线）
-       · 左右：一个步幅一次，朝支撑脚一侧偏移
-       · 角运动：侧倾跟随摆动，俯仰跟随重心，冲刺时幅度更大 */
-  const running = P.grounded && (P.moveState === 'normal' || P.moveState === 'crouch');
-  const moveFade = running ? clamp((hs - 0.8) / 4.5, 0, 1) : 0;
-  CAMFX.amp = damp(CAMFX.amp, moveFade, 7, dt);
-  P.bobTime += dt * (2.0 + (running ? hs : 0) * 1.45);   /* 仅手臂摆动沿用旧计时器 */
-
-  const amp = CAMFX.amp * (settings.headBob !== undefined ? settings.headBob : 1);
-  const sprint01 = clamp(hs / PHYS.SPRINT_SPEED, 0, 1);
-  const u = P.stepPhase;
-  const ph = u * Math.PI * 2;           /* 每次落脚一个周期 */
-  const stride = u * Math.PI;           /* 左右交替，一个完整步幅 = 两次落脚 */
-  const side = P.foot ? 1 : -1;         /* 本次支撑脚：+1 右脚 / -1 左脚 */
-  const vert = Math.cos(ph + Math.PI * 0.7); /* 落脚后约 15% 步幅到达最低点 */
-
-  P.bobY = vert * (0.030 + sprint01 * 0.050) * amp;
-  P.bobX = Math.sin(stride) * side * (0.014 + sprint01 * 0.018) * amp;
-  CAMFX.roll = Math.sin(stride) * side * (0.006 + sprint01 * 0.007) * amp;
-  CAMFX.pitch = vert * (0.0022 + sprint01 * 0.0028) * amp;
-
-  /* 落脚冲击：脚步落地瞬间的短促下沉 + 朝支撑脚一侧的侧倾脉冲 */
-  P.stepKick = damp(P.stepKick, 0, 9, dt);
-  const kick = P.stepKick * amp;
-  P.bobY -= kick * 0.012;
-  CAMFX.roll += side * kick * 0.005;
-
-  /* 落地缓冲：欠阻尼弹簧，回收时带一下轻微回弹，而不是直接"抹平" */
-  const springK = 150, springC = 14;
-  P.landVel += (-springK * P.landDip - springC * P.landVel) * dt;
-  P.landDip = clamp(P.landDip + P.landVel * dt, -0.2, 0.05);
-
-  /* 滑铲：贴地滑行的低频震动（速度越快越明显） */
-  const rumbleK = P.moveState === 'slide' ? clamp(hs / PHYS.SPRINT_SPEED, 0.2, 1) : 0;
-  CAMFX.slideRumble = damp(CAMFX.slideRumble, rumbleK, 8, dt);
-
-  /* 空中：随垂直速度轻微俯仰，下落时视线略微下压，起跳时略微上扬 */
-  const airPitchK = (!P.grounded && (P.moveState === 'normal' || P.moveState === 'crouch')) ? 1 : 0;
-  CAMFX.airPitch = damp(CAMFX.airPitch, clamp(P.vel.y * 0.003, -0.03, 0.03) * airPitchK, 4, dt);
-
-  const df = settings.dynFov !== undefined ? settings.dynFov : 1;
-  let fovTarget = settings.fov;
-  if (sprintHeld() && hs > 7) fovTarget += 6 * df;
-  if (P.moveState === 'wallrun') fovTarget += 7 * df;
-  if (P.moveState === 'zipline') fovTarget += 4.5 * df;
-  if (P.moveState === 'slide') fovTarget += 3.5 * df;
-  if (P.moveState === 'crouch') fovTarget -= 3 * df;
-  if (flow.timer > 0 && flow.mult >= 3) fovTarget += 2.5 * df;
-  if (typeof ultra !== 'undefined' && ultra && ultra.focusActive) fovTarget -= 5 * df;
-  fovTarget += P.fovKick * df;
-  P.fovKick = damp(P.fovKick, 0, 5, dt);
-  P.fov = damp(P.fov, fovTarget, 9, dt);
-  if (Math.abs(camera.fov - P.fov) > 0.01) { camera.fov = P.fov; camera.updateProjectionMatrix(); }
-
-  P.roll = damp(P.roll, 0, 6, dt);
-  const tuck = P.moveState === 'roll' ? clamp(P.stateTime / PHYS.ROLL_DURATION, 0, 1) : 0;
-  const rollMotion = Math.min(1, settings.headBob ?? 1) * (touch.active ? 0.7 : 1);
-  const rollDip = Math.sin(Math.PI * tuck) ** 2 * rollMotion;
-  const rollPitch = -0.88 * Math.sin(Math.PI * tuck) * (1 - tuck) * rollMotion;
-
-  const r = _camRight.set(Math.cos(P.yaw), 0, -Math.sin(P.yaw));
-  camera.position.set(P.pos.x, P.pos.y + P.eye + P.landDip - rollDip * 0.43, P.pos.z);
-  camera.position.addScaledVector(r, P.bobX);
-  camera.position.y += P.bobY;
-
-  const nowT = performance.now() * 0.001;
-  /* 滑铲震动：两个不成整数比的低频正弦叠加，避免机械感 */
-  if (CAMFX.slideRumble > 0.001) {
-    const rk = CAMFX.slideRumble;
-    camera.position.y += (Math.sin(nowT * 53.0) * 0.0030 + Math.sin(nowT * 89.0 + 1.7) * 0.0014) * rk;
-    camera.position.addScaledVector(r, Math.sin(nowT * 41.0 + 0.6) * 0.0016 * rk);
-  }
-
-  /* 创伤抖动：位移 + 角运动叠加，重击 / 坠落时更有分量 */
-  const shake = P.trauma * P.trauma * 0.22;
-  let shX = 0, shY = 0, shPitch = 0, shRoll = 0;
-  if (shake > 0.0001) {
-    shX = (Math.sin(nowT * 37.1) * 0.6 + Math.sin(nowT * 23.7 + 1.3) * 0.4) * shake;
-    shY = (Math.cos(nowT * 31.3 + 0.7) * 0.6 + Math.sin(nowT * 19.1 + 2.1) * 0.4) * shake;
-    const ang = P.trauma * P.trauma * 0.9;
-    shPitch = Math.cos(nowT * 33.9 + 2.3) * 0.024 * ang;
-    shRoll = Math.sin(nowT * 27.7 + 0.9) * 0.030 * ang;
-    camera.position.x += shX;
-    camera.position.y += shY;
-  }
-  P.trauma = Math.max(0, P.trauma - dt * 1.5);
-  camera.rotation.set(
-    clamp(P.pitch + CAMFX.pitch + CAMFX.airPitch + rollPitch + shPitch, -1.55, 1.55),
-    P.yaw,
-    P.roll + P.rollAnim + CAMFX.roll + shRoll,
-    'YXZ'
-  );
-
-  /* 太阳跟随（保证阴影聚焦在玩家周围）
-     阴影图按需更新：光照锚点吸附到 1m 网格，只有跨越格子才重绘阴影贴图，
-     避免每帧（且每帧两次 render）都跑一遍 2048² 的阴影 pass。 */
+  if (!P) return;
+  const flowRatio = flow.timer > 0 ? clamp((flow.mult - 1) / 4, 0, 1) : 0;
+  camDir.update(dt, P, camera, {
+    settings,
+    focusActive: !!(typeof ultra !== 'undefined' && ultra && ultra.focusActive),
+    flowRatio,
+    touchActive: !!(touch && touch.active),
+    paused: paused || gameState !== 'playing',
+  });
 }
 /* ------------------------------------------------------- HUD */
 let hudAcc = 0;
@@ -1725,7 +1663,7 @@ function updateHUD(dt) {
   }
   if (powerRun?.charging) prompt = '保持站位 · 正在接通供电';
   else if (canPower) prompt = isTouch ? '点击 <b>互动</b> 接通节点' : '<b>E</b> 接通节点';
-  else if (meleeNear < 3.0) prompt = isTouch ? '点击 <b>缴械</b> · 近战反击（反应时间）' : '<b>F</b> 近战 · 缴械（反应时间）';
+  else if (!storyUI && meleeNear < 3.0) prompt = isTouch ? '点击 <b>缴械</b> · 近战反击（反应时间）' : '<b>F</b> 近战 · 缴械（反应时间）';
   else if (zipNear && zipEnd === 'to' && zdd < 2.8 && P.grounded && P.pos.y > zipNear.to.y - 4) {
     prompt = isTouch ? '点击 <b>互动</b> 抓滑索 · 上推摇杆上爬' : '<b>E</b> 抓住滑索 · 按住 <b>W</b> 上爬';
   }
@@ -1899,15 +1837,22 @@ function syncPanelPause() {
 }
 function tryMelee() {
   if (!combat || meleeCd > 0) return;
-  meleeCd = 0.42;
-  meleeAnimT = 0.32;
-  P.fovKick += 1.6;
+  meleeCd = 0.38;
+  meleeAnimT = 0.30;
   const res = combat.melee(P);
-  if (res.hit) {
-    gainFlow(160, 'DISARM');
-    addXp(30);
-    showToast('◈ 缴械 · REACTION TIME', 1500);
-    P.trauma = Math.max(P.trauma, 0.3);
+  if (!res || !res.hit) {
+    const missMove = res && res.moveType === 'wallrunKick' ? 'wallKick' : (res?.moveType || 'jab');
+    camDir.triggerMelee(missMove, false);
+    return;
+  }
+  if (!res.blocked) {
+    if (res.bonusFlow > 0) gainFlow(res.bonusFlow, res.label || 'COMBAT');
+    if (res.bonusXp > 0) addXp(res.bonusXp);
+    if (res.type === 'counterDisarm') {
+      showToast('★ 红闪缴械 · REACTION TIME', 1500);
+    } else if (res.type === 'disarm') {
+      showToast('◈ ' + (res.label || '缴械') + ' · REACTION TIME', 1400);
+    }
     dom.hitmarker.classList.remove('show');
     void dom.hitmarker.offsetWidth;
     dom.hitmarker.classList.add('show');
@@ -2153,11 +2098,16 @@ function startGame() {
     powerRun.start();
   }
   else if (ultra.mode !== 'freerun') ultra.setGameMode(ultra.mode);
+  camDir.reset(settings.fov);
+  if (typeof advMusicUI !== 'undefined' && advMusicUI) advMusicUI.onEnterGame();
   requestLock();
 }
 function resetRun() {
   powerRun?.cancel();
+  if (missions && missions.active) missions.abandon(true);
+  if (storyUI) storyUI.clearDialogue();
   player.reset();
+  camDir.reset(settings.fov);
   Object.assign(stats, {
     jumps: 0, deaths: 0, maxSpeed: 0, distance: 0, airTimeTotal: 0,
     coins: collectedCoinIds.size, wallruns: 0, ziplines: 0, springs: 0, slides: 0, mantles: 0, vaults: 0,
@@ -2178,6 +2128,11 @@ function resetRun() {
 }
 function quitToMenu() {
   powerRun?.cancel();
+  if (missions && missions.active) missions.abandon(true);
+  if (storyUI) {
+    storyUI.clearDialogue();
+    storyUI.refreshMenuCard();
+  }
   setPaused(false);
   missionsOpen = false;
   shopOpen = false;
@@ -2193,6 +2148,7 @@ function quitToMenu() {
   music.menuMode = true;
   music.setIntensity(0.28);
   if (music.on && !music.advanced) music.next(true);
+  if (typeof advMusicUI !== 'undefined' && advMusicUI) advMusicUI.onReturnToMenu();
 }
 
 dom.btnStart.addEventListener('click', startGame);
@@ -2384,9 +2340,10 @@ function updateGame(dt, elapsed = dt) {
     world.physStats.rays = 0;
     world.physStats.raySteps = 0;
   }
-  /* 反应时间：缴械慢动作 或 Runner's Focus 主动子弹时间 */
+  /* 反应时间：缴械慢动作 / Runner's Focus 子弹时间 + 近战打击顿帧 */
+  const hitstopScale = camDir.consumeHitstop(dt);
   const focusScale = typeof ultra !== 'undefined' && ultra ? ultra.getTimeScale() : 1;
-  const timeScale = combat && combat.slowmo > 0 ? 0.38 : focusScale;
+  const timeScale = (combat && combat.slowmo > 0 ? 0.38 : focusScale) * hitstopScale;
   const simDt = dt * timeScale;
   if (meleeAnimT > 0) meleeAnimT -= dt;
   if (meleeCd > 0) meleeCd -= dt;
@@ -2503,6 +2460,16 @@ function loop(now) {
     arms.visible = gameState === 'playing';
   }
   if (gameState !== 'menu') updateArms(dt, now * 0.001);
+  if (storyUI) {
+    storyUI.update(dt, {
+      playing: gameState === 'playing',
+      paused: paused || anyPanelOpen() || chat.open || ultra.emoteOpen,
+      target: combat && P ? combat.getNearestTargetInfo(P) : null,
+      stageProgress: missions ? missions.getStageProgress() : null,
+      alarm: combat ? combat.alarm : 0,
+      isTouch: !!(touch && touch.active),
+    });
+  }
   music.update(dt);
   ultra.update(dt, gameState === 'playing' && !paused && !ultra.emoteOpen, elapsed);
   const pulse = 0.5 + Math.sin(now * 0.004) * 0.12;
@@ -2572,12 +2539,38 @@ scene.traverse((o) => {
   P.eye = PHYS.EYE_HEIGHT;
   P.rollAnim = 0;
   P.bobTime = 0;
-  /* City Protection 追捕系统 */
+  /* 剧情无线电 / 战术战斗 HUD */
+  storyUI = createStoryUI({
+    onRadioSquelch: (speaker) => {
+      if (audio.radioSquelch) audio.radioSquelch(speaker);
+      else audio.netPing();
+    },
+  }).init();
+  /* City Protection 追捕与近战缴械系统 */
   combat = new CombatSystem(world, scene, camera, {
+    getRegenMult: () => skillEffect.regenMult(),
     onDamage: (n, from) => {
       P.damageFlash = Math.max(P.damageFlash, 0.85);
-      P.trauma = Math.max(P.trauma, 0.4);
       audio.hurt();
+    },
+    onCombatEvent: (evt) => {
+      if (!evt) return;
+      if (storyUI) storyUI.onCombatEvent(evt);
+      if (evt.type === 'redFlash') {
+        if (audio.disarmFlash) audio.disarmFlash(false);
+        return;
+      }
+      if (evt.type === 'damage') {
+        camDir.triggerDamage(evt.damage, evt.dirAngle);
+        return;
+      }
+      if (evt.type === 'melee' || evt.type === 'ko' || evt.type === 'disarm' || evt.type === 'counterDisarm' || evt.type === 'blocked') {
+        if (evt.type === 'counterDisarm' && audio.disarmFlash) audio.disarmFlash(true);
+        const camMove = (evt.type === 'counterDisarm' || evt.type === 'disarm' || evt.type === 'blocked')
+          ? evt.type
+          : (evt.moveType === 'wallrunKick' ? 'wallKick' : (evt.moveType || 'jab'));
+        camDir.triggerMelee(camMove, evt.type !== 'miss');
+      }
     },
     onDown: () => {
       showToast('✖ 你被击倒了 · 回到安全点', 2600);
@@ -2597,6 +2590,13 @@ scene.traverse((o) => {
     combat,
     hooks: {
       onToast: (t, ms) => showToast(t, ms),
+      onDialogue: (lines) => { if (storyUI) storyUI.pushDialogue(lines); },
+      onChapterBanner: (info) => {
+        if (storyUI) {
+          storyUI.showChapterBanner(info);
+          storyUI.refreshMenuCard();
+        }
+      },
       onComplete: (m, credits, xp, bonus) => {
         gainFlow(320, 'CONTRACT');
         addXp(20);
@@ -2606,6 +2606,20 @@ scene.traverse((o) => {
         net.sendEvent('mission', { n: m.name, c: credits });
       },
       onFail: () => { checkAchievements(); },
+    },
+  });
+  storyUI.renderMenuCard(dom.menu, {
+    getChapters: () => missions.getStoryChapters(),
+    getNextIndex: () => missions.getNextStoryIndex(),
+    onStartChapter: (idx) => {
+      if (ultra.mode === 'power') ultra.setGameMode('freerun');
+      startGame();
+      missions.startStoryChapter(idx);
+    },
+    onOpenMissions: () => {
+      if (ultra.mode === 'power') ultra.setGameMode('freerun');
+      startGame();
+      toggleMissions(true);
     },
   });
   applySkin();
@@ -2636,6 +2650,7 @@ scene.traverse((o) => {
   setQuality(settings.quality);
   applyTimePreset(settings.timeOfDay || 'morning', true);
   if (typeof ultra !== 'undefined' && ultra) ultra.applyAllSettings();
+  if (typeof advMusicUI !== 'undefined' && advMusicUI) advMusicUI.sync();
   renderTrackList();
   renderLeaderboard();
   setLoading(96, '准备就绪');
@@ -2696,12 +2711,19 @@ const ultra = new UltraSystem({
   onPause: () => togglePause(),
 });
 
+/* 超显眼进阶音乐 UI 初始化（挂载于主菜单顶部副标题下方、暂停页、HUD 与设置音频页） */
+const advMusicUI = createAdvancedMusicUI({
+  isPlaying: () => gameState === 'playing',
+  showToast,
+});
+advMusicUI.init();
+
 /* 调试接口 */
 window.__MIRROR = {
   THREE,
   get physStats() { return world ? world.physStats : null; },
   get P() { return P; }, stats, flow, flowSave, routes, trial, net, music, audio, touch, scene, renderer, composer: gfx.composer, gfx,
-  get missions() { return missions; }, get combat() { return combat; }, profile, ultra,
+  get missions() { return missions; }, get combat() { return combat; }, get storyUI() { return storyUI; }, profile, ultra, camDir, advMusicUI,
   melee: () => tryMelee(),
   /* 测试 / 调试：以固定步长推进模拟，不受渲染帧率影响 */
   step: (n = 60, fixedDt = 1 / 60) => {

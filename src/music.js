@@ -425,7 +425,7 @@ class MusicEngine {
     this.tracks = TRACK_DEFS.map(makeTrack);
     this.catalog = TRACK_DEFS.map((d) => ({ name: d.name, mood: d.mood, bpm: d.bpm }));
     this.on = false;
-    this.volume = 0;
+    this.volume = settings.musicVolume !== undefined ? settings.musicVolume : 0.44;
     this.track = null;
     this.trackIndex = -1;
     this.nextStep = 0;
@@ -447,14 +447,35 @@ class MusicEngine {
     this.time = 0;
     this.lastMoodSwitch = -99;
     this.advanced = settings.advancedMusic === true;
+    this.lockTrack = false;
+    this.media = null;
+    this.mediaGain = null;
+    this.mediaSource = null;
     this.mediaIndex = -1;
     this.mediaRequest = 0;
     this.failedTracks = new Set();
+    this.status = 'idle'; // 'idle' | 'loading' | 'playing' | 'error'
+    this.lastError = null;
+    this._changeListeners = new Set();
+    this._errorListeners = new Set();
+    this._history = [];
   }
 
   ensure() {
-    this.ctx = audio.ensure();
-    if (!this.ctx || this.fade) return;
+    try {
+      this.ctx = (typeof audio.ensure === 'function' ? audio.ensure() : audio.ctx) || null;
+      if (typeof audio.resume === 'function') {
+        const ar = audio.resume();
+        if (ar && typeof ar.catch === 'function') ar.catch(() => {});
+      }
+      if (this.ctx && this.ctx.state === 'suspended' && typeof this.ctx.resume === 'function') {
+        const cr = this.ctx.resume();
+        if (cr && typeof cr.catch === 'function') cr.catch(() => {});
+      }
+    } catch (e) {
+      this.ctx = audio.ctx || null;
+    }
+    if (!this.ctx || this.fade) return this.ctx;
     const ctx = this.ctx;
     const comp = ctx.createDynamicsCompressor();
     comp.threshold.value = -13;
@@ -535,6 +556,98 @@ class MusicEngine {
     this.revSend.connect(this.rev);
     this.rev.connect(this.revGain);
     this.revGain.connect(this.bus);
+    return this.ctx;
+  }
+
+  addChangeListener(fn) {
+    if (typeof fn !== 'function') return () => {};
+    this._changeListeners.add(fn);
+    return () => this.removeChangeListener(fn);
+  }
+
+  removeChangeListener(fn) {
+    this._changeListeners.delete(fn);
+  }
+
+  addErrorListener(fn) {
+    if (typeof fn !== 'function') return () => {};
+    this._errorListeners.add(fn);
+    return () => this.removeErrorListener(fn);
+  }
+
+  removeErrorListener(fn) {
+    this._errorListeners.delete(fn);
+  }
+
+  isAdvanced() { return !!this.advanced; }
+  getStatus() { return this.status; }
+
+  getCurrentTrackInfo() {
+    const catalog = this.activeCatalog;
+    const rawIndex = this.advanced ? this.mediaIndex : this.trackIndex;
+    const displayIndex = rawIndex >= 0 && rawIndex < catalog.length ? rawIndex : (catalog.length ? 0 : -1);
+    const item = displayIndex >= 0 ? catalog[displayIndex] : null;
+    return {
+      name: item ? item.name : '',
+      format: item?.format || null,
+      mood: item?.mood || null,
+      bpm: item?.bpm || null,
+      url: item?.url || null,
+      index: this.on ? displayIndex : -1,
+      displayIndex,
+      total: catalog.length,
+      advancedTotal: ADVANCED_TRACKS.length,
+      proceduralTotal: this.catalog.length,
+      advanced: !!this.advanced,
+      on: !!this.on,
+      status: this.status,
+      error: this.lastError,
+      lockTrack: !!this.lockTrack,
+      track: item,
+    };
+  }
+
+  _buildState(track) {
+    const info = this.getCurrentTrackInfo();
+    return {
+      on: !!this.on,
+      advanced: !!this.advanced,
+      status: this.status,
+      error: this.lastError,
+      index: this.activeIndex,
+      displayIndex: info.displayIndex,
+      total: info.total,
+      advancedTotal: info.advancedTotal,
+      proceduralTotal: info.proceduralTotal,
+      track: track || (this.on ? info.track : null),
+      lockTrack: !!this.lockTrack,
+      volume: this.volume,
+      menuMode: !!this.menuMode,
+    };
+  }
+
+  _emitChange(trackOverride) {
+    const track = trackOverride !== undefined
+      ? trackOverride
+      : (this.on ? this.getCurrentTrackInfo().track : null);
+    const state = this._buildState(track);
+    if (typeof this.onChange === 'function') {
+      try { this.onChange(track || undefined, state); } catch (e) { /* listener isolation */ }
+    }
+    for (const fn of this._changeListeners) {
+      try { fn(track || undefined, state); } catch (e) { /* listener isolation */ }
+    }
+  }
+
+  _emitError(message) {
+    this.lastError = message || null;
+    const state = this._buildState(null);
+    if (typeof this.onPlaybackError === 'function') {
+      try { this.onPlaybackError(message, state); } catch (e) { /* listener isolation */ }
+    }
+    for (const fn of this._errorListeners) {
+      try { fn(message, state); } catch (e) { /* listener isolation */ }
+    }
   }
 
   setVolume(v) {
@@ -546,59 +659,168 @@ class MusicEngine {
   get activeCatalog() { return this.advanced ? ADVANCED_TRACKS : this.catalog; }
   get activeIndex() { return this.on ? (this.advanced ? this.mediaIndex : this.trackIndex) : -1; }
 
-  setAdvanced(enabled) {
-    if (this.advanced === enabled) return;
+  setAdvanced(enabled, opts = {}) {
+    const next = !!enabled;
+    const autoplay = !!(opts && typeof opts === 'object' && opts.autoplay);
+    const menuMode = opts && typeof opts === 'object' && opts.menuMode !== undefined
+      ? !!opts.menuMode
+      : this.menuMode;
+    if (this.advanced === next) {
+      if (autoplay) {
+        this.ensure();
+        if (!this.on) this.start(menuMode);
+      }
+      return this.advanced;
+    }
     const wasOn = this.on;
-    this.stop();
-    this.advanced = enabled;
-    if (wasOn) this.start(this.menuMode);
-    else this.onChange?.();
+    this.ensure();
+    this.stop({ silent: true });
+    this.advanced = next;
+    this.menuMode = menuMode;
+    this.failedTracks.clear();
+    this.lastError = null;
+    if (wasOn || autoplay) {
+      this.start(menuMode);
+    } else {
+      this.status = 'idle';
+      this._emitChange(null);
+    }
+    return this.advanced;
   }
 
   playMedia(index) {
-    if (!this.media) {
-      this.media = new Audio();
-      this.media.preload = 'none';
-      this.mediaGain = this.ctx.createGain();
-      this.ctx.createMediaElementSource(this.media).connect(this.mediaGain);
-      this.mediaGain.connect(this.muffle);
-      this.media.onended = () => { if (this.on && this.advanced) this.next(); };
+    if (!ADVANCED_TRACKS.length) {
+      this.on = false;
+      this.status = 'error';
+      this._emitError('未找到进阶音乐曲库文件');
+      this._emitChange(null);
+      return;
     }
-    this.mediaIndex = index;
-    const request = ++this.mediaRequest;
-    const track = ADVANCED_TRACKS[index];
-    const fail = (error) => {
-      if (request !== this.mediaRequest || !this.on || !this.advanced) return;
-      if (error?.name === 'NotAllowedError') {
-        this.stop();
-        this.onPlaybackError?.('点击曲目或开启音乐后即可播放');
+    const len = ADVANCED_TRACKS.length;
+    const idx = ((Number(index) || 0) % len + len) % len;
+    this.ensure();
+    if (!this.ctx) {
+      this.on = false;
+      this.status = 'error';
+      this._emitError('音频环境未就绪，请点击界面后重试');
+      this._emitChange(null);
+      return;
+    }
+    if (!this.media) {
+      try {
+        this.media = new Audio();
+        this.media.preload = 'auto';
+        this.mediaGain = this.ctx.createGain();
+        this.mediaSource = this.ctx.createMediaElementSource(this.media);
+        this.mediaSource.connect(this.mediaGain);
+        this.mediaGain.connect(this.muffle);
+        this.media.onended = () => { if (this.on && this.advanced && !this.lockTrack) this.next(); };
+      } catch (e) {
+        this.on = false;
+        this.status = 'error';
+        this._emitError('无法初始化进阶音乐播放器');
+        this._emitChange(null);
         return;
       }
-      this.failedTracks.add(index);
-      if (this.failedTracks.size === ADVANCED_TRACKS.length) {
-        this.stop();
-        this.onPlaybackError?.('进阶音乐无法播放，请检查 Advanced_Audio 文件');
-      } else this.next();
+    }
+    this.mediaIndex = idx;
+    const request = ++this.mediaRequest;
+    const track = ADVANCED_TRACKS[idx];
+    this.status = 'loading';
+    this.lastError = null;
+
+    let enteredPlaying = false;
+    const markPlaying = () => {
+      if (request !== this.mediaRequest || !this.on || !this.advanced) return;
+      if (!enteredPlaying) {
+        enteredPlaying = true;
+        if (this.ctx && this.mediaGain) {
+          const time = this.ctx.currentTime;
+          this.mediaGain.gain.cancelScheduledValues(time);
+          this.mediaGain.gain.setValueAtTime(0.001, time);
+          this.mediaGain.gain.linearRampToValueAtTime(1, time + 0.65);
+        }
+        this.failedTracks.clear();
+      }
+      if (this.status !== 'playing' || this.lastError !== null) {
+        this.status = 'playing';
+        this.lastError = null;
+        this._emitChange(track);
+      }
     };
+
+    const fail = (error) => {
+      if (request !== this.mediaRequest || !this.on || !this.advanced) return;
+      if (error?.name === 'AbortError') return;
+      if (error?.name === 'NotAllowedError') {
+        this.stop({ silent: true, keepStatus: true });
+        this.status = 'error';
+        this._emitError('点击曲目或开关即可开启播放');
+        this._emitChange(null);
+        return;
+      }
+      this.failedTracks.add(idx);
+      if (this.failedTracks.size >= ADVANCED_TRACKS.length) {
+        this.stop({ silent: true, keepStatus: true });
+        this.status = 'error';
+        this._emitError('进阶音乐无法播放，请检查 Advanced_Audio 文件');
+        this._emitChange(null);
+      } else {
+        this.next();
+      }
+    };
+
     const now = this.ctx.currentTime;
     this.mediaGain.gain.cancelScheduledValues(now);
     this.mediaGain.gain.setValueAtTime(0.001, now);
-    this.media.onerror = () => fail(this.media.error);
-    this.media.src = track.url;
+    this.media.onloadstart = () => {
+      if (request !== this.mediaRequest || !this.on || !this.advanced) return;
+      if (this.status !== 'loading' && !enteredPlaying) {
+        this.status = 'loading';
+        this._emitChange(track);
+      }
+    };
+    this.media.onwaiting = () => {
+      if (request !== this.mediaRequest || !this.on || !this.advanced) return;
+      if (this.status !== 'loading') {
+        this.status = 'loading';
+        this._emitChange(track);
+      }
+    };
+    this.media.onstalled = () => {
+      if (request !== this.mediaRequest || !this.on || !this.advanced) return;
+      if (this.media && this.media.readyState < 3 && this.status !== 'loading') {
+        this.status = 'loading';
+        this._emitChange(track);
+      }
+    };
+    this.media.onplaying = markPlaying;
+    this.media.onerror = () => fail(this.media?.error || new Error('MEDIA_ERR'));
     this.media.loop = !!this.lockTrack;
-    this.onChange?.(track);
-    this.media.play().then(() => {
-      if (request !== this.mediaRequest) return;
-      const time = this.ctx.currentTime;
-      this.mediaGain.gain.setValueAtTime(0.001, time);
-      this.mediaGain.gain.linearRampToValueAtTime(1, time + 0.7);
-      this.failedTracks.clear();
-    }).catch(fail);
+    this.media.src = track.url;
+    this._emitChange(track);
+
+    try {
+      const playPromise = this.media.play();
+      if (playPromise && typeof playPromise.then === 'function') {
+        playPromise.then(() => {
+          if (request !== this.mediaRequest || !this.on || !this.advanced) return;
+          if (this.media && !this.media.paused && this.media.readyState >= 2) {
+            markPlaying();
+          }
+        }).catch(fail);
+      } else {
+        markPlaying();
+      }
+    } catch (e) {
+      fail(e);
+    }
   }
 
   setTrackLock(locked) {
-    this.lockTrack = locked;
-    if (this.media) this.media.loop = locked;
+    this.lockTrack = !!locked;
+    if (this.media) this.media.loop = this.lockTrack;
+    this._emitChange();
   }
   setFocusMuffle(active) {
     if (!this.ctx || !this.muffle) return;
@@ -665,41 +887,72 @@ class MusicEngine {
 
   start(menuMode = false) {
     this.ensure();
-    if (!this.ctx) return;
-    this.menuMode = menuMode;
-    if (this.on) return;
+    if (!this.ctx) {
+      this.status = 'error';
+      this._emitError('音频环境未就绪，请点击界面后重试');
+      this._emitChange(null);
+      return false;
+    }
+    this.menuMode = !!menuMode;
+    if (this.on) {
+      if (this.advanced && this.media && this.media.paused && this.status !== 'loading') {
+        const idx = this.mediaIndex >= 0 && this.mediaIndex < ADVANCED_TRACKS.length ? this.mediaIndex : 0;
+        this.playMedia(idx);
+      }
+      return true;
+    }
     this.on = true;
+    this.lastError = null;
     if (this.advanced) {
       this.failedTracks.clear();
-      this.playMedia(Math.max(0, this.mediaIndex));
-      return;
+      const startIdx = this.mediaIndex >= 0 && this.mediaIndex < ADVANCED_TRACKS.length ? this.mediaIndex : 0;
+      this.playMedia(startIdx);
+      return true;
     }
     this.play(this.pickIndex(menuMode));
     if (this.timer) clearInterval(this.timer);
     this.timer = setInterval(() => this.schedule(), 70);
+    return true;
   }
 
-  stop() {
-    if (!this.on) return;
+  stop(opts = {}) {
+    const { silent = false, keepStatus = false } = opts || {};
+    const wasOn = this.on;
     this.on = false;
     if (this.timer) clearInterval(this.timer);
     this.timer = null;
     clearTimeout(this.swapTimeout);
+    this.swapTimeout = null;
     this.swapping = false;
     this.mediaRequest++;
-    if (this.media && this.advanced) {
+    if (this.media) {
+      this.media.onloadstart = null;
+      this.media.onwaiting = null;
+      this.media.onstalled = null;
+      this.media.onplaying = null;
       this.media.onerror = null;
-      this.media.pause();
-      this.media.removeAttribute('src');
-      this.media.load();
+      try {
+        this.media.pause();
+        this.media.removeAttribute('src');
+        this.media.load();
+      } catch (e) { /* ignore cleanup errors */ }
+    }
+    if (this.ctx && this.mediaGain) {
+      const now = this.ctx.currentTime;
+      this.mediaGain.gain.cancelScheduledValues(now);
+      this.mediaGain.gain.setValueAtTime(0.001, now);
     }
     if (this.ctx && this.fade) {
       const now = this.ctx.currentTime;
       this.fade.gain.cancelScheduledValues(now);
-      this.fade.gain.setValueAtTime(this.fade.gain.value, now);
+      this.fade.gain.setValueAtTime(Math.max(this.fade.gain.value, 0.0001), now);
       this.fade.gain.linearRampToValueAtTime(0.0001, now + 0.25);
     }
-    this.onChange?.();
+    if (!keepStatus) {
+      this.status = 'idle';
+      this.lastError = null;
+    }
+    if (!silent && wasOn) this._emitChange(null);
   }
 
   toggle(menuMode = false) {
@@ -710,34 +963,86 @@ class MusicEngine {
   next(menuMode = this.menuMode) {
     if (!this.on) { this.start(menuMode); return; }
     if (this.advanced) {
-      let index = this.mediaIndex;
+      const len = ADVANCED_TRACKS.length;
+      if (!len) return;
+      let index = this.mediaIndex < 0 ? -1 : this.mediaIndex;
+      let tries = 0;
       do {
-        index = (index + 1) % ADVANCED_TRACKS.length;
-      } while (this.failedTracks.has(index));
+        index = (index + 1) % len;
+        tries++;
+      } while (this.failedTracks.has(index) && tries < len);
+      if (this.failedTracks.has(index)) return;
       this.playMedia(index);
       return;
     }
     this.play(this.pickIndex(menuMode));
   }
 
-  play(index) {
+  prev(menuMode = this.menuMode) {
+    if (this.advanced) {
+      const len = ADVANCED_TRACKS.length;
+      if (!len) return;
+      if (!this.on) {
+        const target = this.mediaIndex > 0 ? this.mediaIndex - 1 : len - 1;
+        this.playTrack(target);
+        return;
+      }
+      let index = this.mediaIndex < 0 ? 0 : this.mediaIndex;
+      let tries = 0;
+      do {
+        index = (index - 1 + len) % len;
+        tries++;
+      } while (this.failedTracks.has(index) && tries < len);
+      if (this.failedTracks.has(index)) return;
+      this.playMedia(index);
+      return;
+    }
+    const len = this.tracks.length;
+    if (!len) return;
+    if (!this.on) {
+      const target = this.trackIndex > 0 ? this.trackIndex - 1 : len - 1;
+      this.playTrack(target);
+      return;
+    }
+    let prevIdx = -1;
+    while (this._history.length) {
+      const cand = this._history.pop();
+      if (cand !== this.trackIndex && cand >= 0 && cand < len) {
+        prevIdx = cand;
+        break;
+      }
+    }
+    if (prevIdx < 0) {
+      prevIdx = this.trackIndex <= 0 ? len - 1 : this.trackIndex - 1;
+    }
+    this.play(prevIdx, { skipHistory: true });
+  }
+
+  play(index, opts = {}) {
     this.ensure();
     if (!this.ctx) return;
     const now = this.ctx.currentTime;
     const swap = () => {
+      if (!this.on || this.advanced) { this.swapping = false; return; }
+      if (!opts.skipHistory && this.trackIndex >= 0 && this.trackIndex !== index) {
+        this._history.push(this.trackIndex);
+        if (this._history.length > 24) this._history.shift();
+      }
       this.trackIndex = index;
       this.track = this.tracks[index];
       this.nextStep = 0;
       this.trackStart = this.ctx.currentTime + 0.1;
       this.swapPos = 0;
       this.swapping = false;
+      this.status = 'playing';
+      this.lastError = null;
       this.delayL.delayTime.setTargetAtTime(this.track.stepDur * 3, this.ctx.currentTime, 0.3);
       this.delayR.delayTime.setTargetAtTime(this.track.stepDur * 4.5, this.ctx.currentTime, 0.3);
       const g = this.fade.gain;
       g.cancelScheduledValues(this.ctx.currentTime);
       g.setValueAtTime(Math.max(g.value, 0.0001), this.ctx.currentTime);
       g.linearRampToValueAtTime(1, this.ctx.currentTime + 1.6);
-      if (this.onChange) this.onChange(this.catalog[index]);
+      this._emitChange(this.catalog[index]);
     };
     if (!this.track) { swap(); return; }
     if (this.swapping && this.pendingIndex === index) return;
