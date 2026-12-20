@@ -1665,7 +1665,7 @@ function updateHUD(dt) {
   let nearest = null, nd = 1.5;
   for (const c of world.climbs) {
     const d = Math.hypot(P.pos.x - c.x, P.pos.z - c.z);
-    if (d < nd) { nd = d; nearest = c; }
+    if (d < nd && P.pos.y > c.baseY - 1.2 && P.pos.y < c.topY - 0.5) { nd = d; nearest = c; }
   }
   const zipHandle = world.zipHandle(P);
   let meleeNear = 1e9;
@@ -1678,7 +1678,7 @@ function updateHUD(dt) {
   }
   const isTouch = !!(touch && touch.active);
   const canZip = !!zipHandle;
-  const canPipe = !!(nearest && nd < 0.95 && P.pos.y > nearest.baseY - 1.2 && P.pos.y < nearest.topY - 0.5);
+  const canPipe = P.moveState === 'normal' && P.climbCooldown <= 0 && nearest !== null && nd < 0.95;
   const canPower = powerRun?.inRange(P);
   if (touch) {
     touch.updateContext({
@@ -1697,11 +1697,11 @@ function updateHUD(dt) {
   else if (canZip) {
     prompt = isTouch ? '点击 <b>互动</b> 滑索下滑' : '<b>E</b> 滑索下滑';
   }
+  else if (P.moveState === 'climb') {
+    prompt = isTouch ? '上下攀爬 · 指定方向并点<b>跳</b>离柱' : '<b>W / S</b> 攀爬 · 方向键 + <b>SPACE</b> 跳离';
+  }
   else if (canPipe) {
     prompt = isTouch ? '上推摇杆 / 点击 <b>互动</b> 攀爬管道' : '<b>W / E</b> 攀爬管道';
-  }
-  else if (P.moveState === 'climb' && P.climb && P.pos.y > P.climb.data.topY - 0.6) {
-    prompt = isTouch ? '继续上推摇杆翻上屋顶' : '<b>W</b> 翻上屋顶';
   }
   else if (P.moveState === 'normal' && !P.grounded && P.pos.x > 43 && P.pos.x < 57 && P.pos.z > -4 && P.pos.z < 1) prompt = '贴近红色跑道墙 · 蹬墙跑';
   else if (P.pos.x > 29.5 && P.pos.x < 34.5 && P.pos.y > 13 && P.pos.y < 15 && hs > 5) {
@@ -1710,7 +1710,7 @@ function updateHUD(dt) {
   else if (P.pos.x > 36.5 && P.pos.x < 39.5 && P.pos.y > 13 && P.pos.y < 15) {
     prompt = isTouch ? '点击 <b>跳</b> 翻越障碍' : '<b>SPACE</b> 翻越障碍';
   }
-  else if (P.pos.x > 133 && P.pos.x < 140.5 && P.pos.y < 9) prompt = '踩上弹簧板 · SPRINGBOARD';
+  else if (P.pos.x > 133 && P.pos.x < 140.5 && P.pos.y < 9) prompt = '弹簧板 · 按移动方向弹射';
   else if (trial.active && !trial.started) prompt = '穿过发光圆环 · 开始计时';
   if (prompt !== currentPrompt) {
     currentPrompt = prompt;

@@ -726,6 +726,24 @@ export async function buildWorld(scene, progress = () => {}) {
   const stripeMat = new THREE.MeshStandardMaterial({ map: stripeTex, roughness: 0.5 });
   const hazardMat = new THREE.MeshStandardMaterial({ map: hazardTex, roughness: 0.6 });
   const whitePanelMat = new THREE.MeshStandardMaterial({ color: 0xe8edef, roughness: 0.6 });
+  // 独立纹理矩阵让所有踏板的合批贴花跟随本地玩家，教学路标不动。
+  const padTex = makeCanvas(128, 128, g => {
+    g.fillStyle = '#152536';
+    g.beginPath();
+    g.arc(64, 64, 61, 0, Math.PI * 2);
+    g.fill();
+    g.fillStyle = '#fff';
+    g.beginPath();
+    g.moveTo(110, 64);
+    g.lineTo(36, 24);
+    g.lineTo(52, 64);
+    g.lineTo(36, 104);
+    g.closePath();
+    g.fill();
+  });
+  padTex.center.set(0.5, 0.5);
+  const padArrow = new THREE.MeshBasicMaterial({ map: padTex, transparent: true, depthWrite: false });
+  world.setPadHeading = angle => { padTex.rotation = angle; };
   const arrowMat = new THREE.MeshStandardMaterial({ map: arrowTex, emissive: 0xff1800, emissiveIntensity: 0.5, roughness: 0.5, transparent: true });
   const flagMat = new THREE.MeshStandardMaterial({ map: runnerTex, color: 0xff3528, emissive: 0xd11400, emissiveIntensity: 0.55, roughness: 0.55, side: THREE.DoubleSide });
   const stripMat = new THREE.MeshStandardMaterial({ color: 0xff2f22, emissive: 0xd11400, emissiveIntensity: 0.7, roughness: 0.5 });
@@ -1566,14 +1584,13 @@ export async function buildWorld(scene, progress = () => {}) {
   }
 
   function addSpringboard(x0, x1, y0, y1, z0, z1, launch) {
-    const lv = new THREE.Vector3(launch[0], launch[1], launch[2]);
-    const yaw = Math.atan2(-lv.x, -lv.z);
+    const launchSpeed = Math.hypot(launch[0], launch[2]);
     const sideMat = runnerMatBright.clone();
     const pad = addBoxMesh(x0, x1, y0, y1, z0, z1, sideMat,
-      { kind: 'bounce', extra: { name: 'springboard', launch: lv, launchYaw: yaw, surface: 'metal' } });
+      { kind: 'bounce', extra: { name: 'springboard', launchSpeed, launchLift: launch[1], surface: 'metal' } });
     registerHighlight(pad, 12, [sideMat]);
-    /* 箭头贴花合批（与教学箭头共用材质） */
-    batcher.plane(x1 - x0 - 0.2, z1 - z0 - 0.2, (x0 + x1) / 2, y1 + 0.03, (z0 + z1) / 2, arrowMat, -Math.PI / 2, yaw + Math.PI / 2);
+    const size = Math.min(x1 - x0, z1 - z0) - 0.1;
+    batcher.plane(size, size, (x0 + x1) / 2, y1 + 0.03, (z0 + z1) / 2, padArrow);
     strip(x0, x1, z0, z1, y1, runnerMatBright);
     return pad;
   }
@@ -3686,7 +3703,6 @@ export async function buildWorld(scene, progress = () => {}) {
 
   function addBoostPad(cx, y, cz, dirX, dirZ, len = 6.2, wid = 2.4) {
     const d = new THREE.Vector3(dirX, 0, dirZ).normalize();
-    const yaw = Math.atan2(d.x, d.z);
     const alongX = Math.abs(d.x) >= Math.abs(d.z);
     const sx = alongX ? len : wid;
     const sz = alongX ? wid : len;
@@ -3700,9 +3716,9 @@ export async function buildWorld(scene, progress = () => {}) {
       batcher.box(0.12, 0.14, sz, cx - sx / 2, y + 0.17, cz, runnerMatBright);
       batcher.box(0.12, 0.14, sz, cx + sx / 2, y + 0.17, cz, runnerMatBright);
     }
-    batcher.plane(Math.min(sx, sz) * 0.75, Math.min(sx, sz) * 0.75, cx, y + 0.19, cz, arrowMat, -Math.PI / 2, yaw);
+    batcher.plane(Math.min(sx, sz) * 0.75, Math.min(sx, sz) * 0.75, cx, y + 0.19, cz, padArrow);
     addCollider(cx - sx / 2, cx + sx / 2, y, y + 0.24, cz - sz / 2, cz + sz / 2, 'boost', {
-      name: 'boostPad', boostDir: d, surface: 'metal',
+      name: 'boostPad', surface: 'metal',
     });
   }
 
@@ -3869,6 +3885,29 @@ export async function buildWorld(scene, progress = () => {}) {
     }
   }
 
+  // 在屋顶内找整块净空，防止导轨悬在楼外或踏板埋进屋顶设备。
+  function placeRoofBoost(b, x, z, alongX, length, width) {
+    const dx = (alongX ? length : width) / 2 + 0.45;
+    const dz = (alongX ? width : length) / 2 + 0.45;
+    const x0 = b.x0 + dx, x1 = b.x1 - dx, z0 = b.z0 + dz, z1 = b.z1 - dz;
+    if (x0 > x1 || z0 > z1) return false;
+    x = clamp(x, x0, x1);
+    z = clamp(z, z0, z1);
+    for (let r = 0; r <= 10; r++) {
+      for (let i = -r; i <= r; i++) for (let j = -r; j <= r; j++) {
+        if (Math.max(Math.abs(i), Math.abs(j)) !== r) continue;
+        const px = x + i, pz = z + j;
+        if (px < x0 || px > x1 || pz < z0 || pz > z1) continue;
+        world.queryAABB(floorMin.set(px - dx, b.h + 0.02, pz - dz),
+          floorMax.set(px + dx, b.h + PHYS.PLAYER_HEIGHT + 0.3, pz + dz), floorObstacles);
+        if (floorObstacles.length) continue;
+        addBoostPad(px, b.h, pz, alongX ? 1 : 0, alongX ? 0 : 1, length, width);
+        return true;
+      }
+    }
+    return false;
+  }
+
   function buildUltraWorldExpansion() {
     const ultraStats = {
       boostPads: 0, slideGantries: 0, updrafts: 0, dualWallruns: 0,
@@ -3916,9 +3955,8 @@ export async function buildWorld(scene, progress = () => {}) {
           y0: b.h, y1: b.h + 4.4, normalZ: -1, direction: 1,
           zoneZ0: cz + halfGap - 2.4, zoneZ1: cz + halfGap + 0.4,
         });
-        addBoostPad(cx - len / 2 - 2.2, b.h, cz, 1, 0, 4.2, 2.2);
+        if (placeRoofBoost(b, cx - len / 2 - 2.2, cz, true, 4.2, 2.2)) ultraStats.boostPads++;
         ultraStats.dualWallruns++;
-        ultraStats.boostPads++;
         continue;
       }
 
@@ -3937,8 +3975,7 @@ export async function buildWorld(scene, progress = () => {}) {
       /* 动能加速带 */
       if (ultraStats.boostPads < 48 && h1 > 0.45 && h1 < 0.62) {
         const alongX = w >= d;
-        addBoostPad(cx, b.h, cz, alongX ? 1 : 0, alongX ? 0 : 1, 5.8, 2.4);
-        ultraStats.boostPads++;
+        if (placeRoofBoost(b, cx, cz, alongX, 5.8, 2.4)) ultraStats.boostPads++;
       }
 
       /* 滑铲钻洞门架 */

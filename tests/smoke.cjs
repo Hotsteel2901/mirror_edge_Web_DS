@@ -26,7 +26,7 @@ const assert = require('node:assert/strict');
       return music.advanced && !music.media?.paused && music.media?.currentTime > 0;
     }, null, {timeout: 90000});
     assert.equal(await hero.getAttribute('aria-checked'), 'true');
-    const report = await page.evaluate(() => {
+    const report = await page.evaluate(async () => {
       const m = window.__MIRROR, w = m.world, g = w.generationStats;
       const check = (ok, reason) => { if (!ok) throw new Error(reason); };
       check(g.cells === g.reachable && g.cells === g.canReturn, 'Disconnected city');
@@ -40,6 +40,34 @@ const assert = require('node:assert/strict');
         const pos = zip[end].clone();
         pos.y -= 1.3;
         check(w.zipHandle({ pos, grounded: false, moveState: 'normal' }), 'Missing zip handle');
+      }
+      // Isolate the probe from the main runner, rewards and particle pool.
+      const {createPlayer} = await import('/src/player.js');
+      const move = {x:0, y:0, len:1};
+      const noop = () => {};
+      const probe = createPlayer({...w, burst:noop, setPadHeading:noop}, {
+        getMoveInput:()=>move, keys:new Set(), flow:{timer:0}, sprintHeld:noop,
+        crouchHeld:noop, onFlow:noop, onStat:noop, onLand:noop, onToast:noop,
+      });
+      let padChecks = 0;
+      for (const box of w.colliders) {
+        if (box.kind !== 'bounce' && box.kind !== 'boost') continue;
+        const pos = box.min.clone().lerp(box.max, 0.5);
+        for (let i = 0; i < 8; i++) {
+          move.x = Math.sin(i * Math.PI / 4);
+          move.y = Math.cos(i * Math.PI / 4);
+          probe.teleport(pos.x, box.max.y + 0.01, pos.z, 0);
+          probe.update(1/120);
+          const {vel, yaw} = probe.P;
+          const expected = box.kind === 'bounce' ? box.launchSpeed : 18.2;
+          check(vel.x * move.x - vel.z * move.y >= expected - 1e-5 && yaw === 0,
+            `Blocked or misdirected ${box.kind} at ${pos.toArray()}, direction ${i}`);
+          padChecks++;
+        }
+      }
+      check(padChecks > 0, 'Missing pads');
+      for (const c of w.climbs) for (const a of [c.exitBottom, c.dismount]) {
+        check(w.findLanding(a.x, a.y - 0.06, a.z, 8, 0.4), `Blocked climb exit at ${a.toArray()}`);
       }
       const card = document.querySelector('#menu .card');
       for (const button of document.querySelectorAll('.tools button')) {
@@ -158,7 +186,7 @@ const assert = require('node:assert/strict');
       check(!grid.active && m.profile.credits === balance, 'Bad timeout settlement');
       document.querySelector('#btn-finish-continue').click();
       check(!m.isPaused() && m.ultra.mode === 'freerun', 'Cannot return to free run');
-      return { stages, cells: g.cells, buildings: g.buildings, coins: w.coins.length, zips: w.zips.length };
+      return { stages, padChecks, climbs:w.climbs.length, cells: g.cells, buildings: g.buildings, coins: w.coins.length, zips: w.zips.length };
     });
     console.log(report);
     assert.deepEqual(errors, []);

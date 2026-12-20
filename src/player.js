@@ -91,6 +91,7 @@ export function createPlayer(world, hooks) {
     wallCooldown: 0,
     onBounce: false,
     boostCd: 0,
+    climbCooldown: 0,
     updraftSoundCd: 0,
     surface: 'concrete',
     lastSafe: { pos: new THREE.Vector3(world.spawnPoint.x, world.spawnPoint.y + 0.06, world.spawnPoint.z), yaw: world.spawnPoint.yaw },
@@ -124,6 +125,17 @@ export function createPlayer(world, hooks) {
   const forwardVec = () => { _fwd.set(-Math.sin(P.yaw), 0, -Math.cos(P.yaw)); return _fwd; };
   const rightVec = () => { _right.set(Math.cos(P.yaw), 0, -Math.sin(P.yaw)); return _right; };
   const horizSpeed = () => Math.hypot(P.vel.x, P.vel.z);
+
+  // 统一键鼠、手柄和触屏。返回值为临时向量，不写回共享的地图数据。
+  const _heading = new THREE.Vector3();
+  function heading(move, coast = true) {
+    if (move.len > 0.1) {
+      return _heading.copy(rightVec()).multiplyScalar(move.x)
+        .addScaledVector(forwardVec(), move.y).normalize();
+    }
+    if (coast && horizSpeed() > 0.4) return _heading.set(P.vel.x, 0, P.vel.z).normalize();
+    return _heading.copy(forwardVec());
+  }
 
   /* 计算墙面位于玩家左侧(-1)还是右侧(+1)：
      wallNormal 从墙面指向开放空间（远离墙面），
@@ -432,11 +444,13 @@ export function createPlayer(world, hooks) {
 
   function enterWallrun(zone) {
     setState('wallrun');
-    P.wallrun = { zone, time: 0 };
+    const reverse = P.vel.dot(zone.tangent) < 0;
+    const tangent = zone.tangent.clone().multiplyScalar(reverse ? -1 : 1);
+    P.wallrun = { zone, tangent, endT: reverse ? -zone.startT : zone.endT, time: 0 };
     P.wallNormal.copy(zone.wallNormal);
-    P.wallSide = computeWallSide(zone.wallNormal, zone.tangent);
+    P.wallSide = computeWallSide(zone.wallNormal, tangent);
     const sp = Math.max(PHYS.SPRINT_SPEED, horizSpeed() * 0.95);
-    P.vel.set(zone.tangent.x * sp, Math.min(P.vel.y, 1.2), zone.tangent.z * sp);
+    P.vel.set(tangent.x * sp, Math.min(P.vel.y, 1.2), tangent.z * sp);
     P.fallStartY = P.pos.y;
     P.wallCooldown = 0;
     pushCamEvent('wallrunStart', { side: P.wallSide });
@@ -449,9 +463,9 @@ export function createPlayer(world, hooks) {
 
   function wallJump(auto) {
     const z = P.wallrun ? P.wallrun.zone : null;
-    const prevWallSide = P.wallSide || (z ? computeWallSide(z.wallNormal, z.tangent) : -1);
+    const prevWallSide = P.wallSide || (z ? computeWallSide(z.wallNormal, P.wallrun.tangent) : -1);
     const normal = z ? z.wallNormal : forwardVec().negate();
-    const tangent = z ? z.tangent : new THREE.Vector3(P.vel.x, 0, P.vel.z).normalize();
+    const tangent = z ? P.wallrun.tangent : new THREE.Vector3(P.vel.x, 0, P.vel.z).normalize();
     const speed = Math.max(11.2, horizSpeed());
     P.vel.set(
       tangent.x * speed + normal.x * 4.8,
@@ -526,18 +540,35 @@ export function createPlayer(world, hooks) {
       P.rollAnim = 0;
     }
   }
+  // 先试玩家指定的一侧。跨楼管道或没有净空时，回到设计好的平台附近。
+  function climbExit(cd, top, direction) {
+    const anchor = top ? cd.dismount : cd.exitBottom;
+    const y = top ? cd.topY : cd.baseY;
+    const speed = top ? 3.8 : 3.2;
+    let spot;
+    for (const distance of [1.35, 2.1, 2.9]) {
+      spot = world.findLanding(cd.x + direction.x * distance, y, cd.z + direction.z * distance, 0, 0.35);
+      if (spot) break;
+    }
+    if (!spot) spot = world.findLanding(anchor.x, y, anchor.z, 8, 0.4);
+    if (spot) P.pos.fromArray(spot);
+    else P.pos.copy(anchor);
+    const clear = world.findLanding(P.pos.x + direction.x * 0.65, y, P.pos.z + direction.z * 0.65, 0, 0.4);
+    P.vel.copy(direction).multiplyScalar(clear ? speed : 0);
+    P.fallStartY = P.pos.y;
+  }
+
   function updateClimb(dt) {
     const cd = P.climb.data;
-    P.yaw = dampAngle(P.yaw, -Math.PI / 2, 10, dt);
-    P.pitch = damp(P.pitch, -0.06, 8, dt);
+    const side = P.climb.side;
     P.roll = damp(P.roll, 0, 8, dt);
     const mv = hooks.getMoveInput();
     const up = hooks.keys.has('KeyW') || hooks.keys.has('ArrowUp') || mv.y > 0.25;
     const down = hooks.keys.has('KeyS') || hooks.keys.has('ArrowDown') || mv.y < -0.25;
     const speed = (up ? 4.4 : 0) + (down ? -3.3 : 0);
     P.pos.y += speed * dt;
-    P.pos.x = cd.x - 0.54;
-    P.pos.z = cd.z;
+    P.pos.x = cd.x + side.x * 0.54;
+    P.pos.z = cd.z + side.z * 0.54;
     P.vel.set(0, speed, 0);
     P.climbStepAcc += Math.abs(speed) * dt;
     if (P.climbStepAcc > 1.5) {
@@ -547,8 +578,7 @@ export function createPlayer(world, hooks) {
       pushCamEvent('climbStep', { side: P.climbFoot ? 1 : -1, dir: speed >= 0 ? 1 : -1 });
     }
     if (P.pos.y >= cd.topY - 0.12 && up) {
-      P.pos.copy(cd.dismount);
-      P.vel.set(3.8, 0, 0);
+      climbExit(cd, true, heading(mv, false));
       P.climb = null;
       P.moveState = 'normal';
       P.grounded = false;
@@ -558,8 +588,7 @@ export function createPlayer(world, hooks) {
       audio.stopLoop('wall', 0.15);
       audio.mantle();
     } else if (P.pos.y <= cd.baseY + 0.12 && down) {
-      P.pos.copy(cd.exitBottom);
-      P.vel.set(-3.2, 0, 0);
+      climbExit(cd, false, heading(mv, false));
       P.climb = null;
       P.moveState = 'normal';
       P.grounded = false;
@@ -571,11 +600,16 @@ export function createPlayer(world, hooks) {
       P.climb = null;
       P.moveState = 'normal';
       P.grounded = false;
-      P.vel.set(-4.6, 4.6, 0);
+      P.vel.copy(heading(mv, false)).multiplyScalar(4.6);
+      P.vel.y = 4.6;
+      P.fallStartY = P.pos.y;
       pushCamEvent('jump', { fromWall: true, fromSlide: false, fromVault: false });
       audio.stopLoop('wall', 0.15);
     }
-    P.pos.y = clamp(P.pos.y, cd.baseY - 0.1, cd.topY + 0.4);
+    if (!P.climb) {
+      P.climbCooldown = 0.38;
+      interactTimer = 0;
+    } else P.pos.y = clamp(P.pos.y, cd.baseY - 0.1, cd.topY + 0.4);
   }
   /* 滑索出口：down=滑到低端；top=爬到高端；bottom=回滑到底端；mid=中途跳离 */
   function exitZipline(mode) {
@@ -595,7 +629,7 @@ export function createPlayer(world, hooks) {
       vx = dh.x * 2.4; vy = 1.2; vz = dh.z * 2.4;
     } else if (mode === 'mid') {
       const climbing = z.v < -0.2;
-      const f = climbing ? up : dh;
+      const f = heading(hooks.getMoveInput());
       vx = f.x * (climbing ? 4.6 : 8.6);
       vy = climbing ? 3.4 : 2.4;
       vz = f.z * (climbing ? 4.6 : 8.6);
@@ -607,7 +641,7 @@ export function createPlayer(world, hooks) {
     P.zipline = null;
     P.moveState = 'normal';
     P.grounded = false;
-    P.yaw = Math.atan2(-vx, -vz);
+    if (mode !== 'mid') P.yaw = Math.atan2(-vx, -vz);
     P.vel.set(vx, vy, vz);
     P.fallStartY = P.pos.y;
     P.fovKick = 4;
@@ -633,7 +667,7 @@ export function createPlayer(world, hooks) {
       }
       const t = clamp(z.s / z.len, 0, 1);
       P.pos.lerpVectors(zd.from, zd.to, t);
-      P.yaw = Math.atan2(-dir.x, -dir.z);
+
       P.roll = Math.sin(t * Math.PI * 6) * 0.04;
       P.vel.copy(dir).multiplyScalar(14.5 * skillEffect.zipSpeed());
       audio.setLoop('zip', { gain: 0.1, freq: 1900 }, 0.1);
@@ -660,8 +694,7 @@ export function createPlayer(world, hooks) {
       }
       const t = clamp(z.s / z.len, 0, 1);
       P.pos.lerpVectors(zd.from, zd.to, t);
-      const f = _zipTmp.set(-dir.x, -dir.y, -dir.z);
-      P.yaw = Math.atan2(-f.x, -f.z);
+
       P.roll = Math.sin(z.s * 0.4) * 0.05 * clamp(Math.abs(z.v) / 6, 0.25, 1);
       P.vel.copy(dir).multiplyScalar(z.v);
       audio.setLoop('zip', { gain: 0.06 + Math.min(0.06, Math.abs(z.v) * 0.006), freq: 1150 + Math.abs(z.v) * 90 }, 0.1);
@@ -762,6 +795,8 @@ export function createPlayer(world, hooks) {
     P.height = PHYS.PLAYER_HEIGHT;
     P.eye = PHYS.EYE_HEIGHT;
     P.moveState = 'normal';
+    P.climbCooldown = P.boostCd = 0;
+    P.onBounce = false;
     P.slide = P.mantle = P.vault = P.wallrun = P.climb = P.zipline = P.turn = P.camTurn = null;
     P.grounded = false;
     P.stamina = 100;
@@ -769,7 +804,6 @@ export function createPlayer(world, hooks) {
     P.trauma = 0;
     P.deadTimer = 0;
     P.perfectRollWindow = 0;
-    P.onBounce = false;
     P.stepPhase = 0;
     P.stridePhase = 0;
     P.stepKick = 0;
@@ -809,6 +843,8 @@ export function createPlayer(world, hooks) {
     P.roll = 0;
     P.rollAnim = 0;
     P.moveState = 'normal';
+    P.climbCooldown = P.boostCd = 0;
+    P.onBounce = false;
     P.slide = P.mantle = P.vault = P.wallrun = P.climb = P.zipline = P.turn = P.camTurn = null;
     P.grounded = false;
     P.fallStartY = y;
@@ -840,6 +876,7 @@ export function createPlayer(world, hooks) {
     P.physSteps++;
     if (P.wallCooldown > 0) P.wallCooldown -= dt;
     if (P.dashCd > 0) P.dashCd = Math.max(0, P.dashCd - dt);
+    if (P.climbCooldown > 0) P.climbCooldown -= dt;
     if (P.boostCd > 0) P.boostCd = Math.max(0, P.boostCd - dt);
     if (P.updraftSoundCd > 0) P.updraftSoundCd = Math.max(0, P.updraftSoundCd - dt);
     if (P.perfectRollWindow > 0) P.perfectRollWindow = Math.max(0, P.perfectRollWindow - dt);
@@ -873,12 +910,17 @@ export function createPlayer(world, hooks) {
       const dxc = P.pos.x - c.x, dzc = P.pos.z - c.z;
       if (dxc > 2.0 || dxc < -2.0 || dzc > 2.0 || dzc < -2.0) continue;
       const d = Math.hypot(dxc, dzc);
+      if (P.pos.y <= c.baseY - 1.2 || P.pos.y >= c.topY - 0.5) continue;
       if (d < cd) { cd = d; climbNear = c; }
     }
     const zipPick = interactTimer > 0 && world.zipHandle(P);
-    if (!zipPick && P.moveState === 'normal' && climbNear && cd < 0.95 && P.pos.y > climbNear.baseY - 1.2 && P.pos.y < climbNear.topY - 0.5 && (move.y > 0.2 || interactTimer > 0)) {
+    if (!zipPick && P.moveState === 'normal' && climbNear && cd < 0.95 && P.climbCooldown <= 0 &&
+        (interactTimer > 0 || (move.y > 0.2 && (cd < 0.08 ||
+          (climbNear.x - P.pos.x) * wishDir.x + (climbNear.z - P.pos.z) * wishDir.z > cd * 0.15)))) {
       P.moveState = 'climb';
-      P.climb = { data: climbNear };
+      const side = new THREE.Vector3(P.pos.x - climbNear.x, 0, P.pos.z - climbNear.z);
+      if (cd < 0.08) side.copy(heading(move)).negate();
+      P.climb = { data: climbNear, side: side.normalize() };
       P.grounded = false;
       P.pos.y = Math.max(P.pos.y, climbNear.baseY);
       P.vel.set(0, 0, 0);
@@ -900,6 +942,9 @@ export function createPlayer(world, hooks) {
         P.zipline = { mode: 'up', s: len, v: 0, len, climbSpeed, data: zdz };
         hooks.onToast('⚡ 抓住滑索 · 按住 W 上爬（松开回滑）', 2000);
       }
+      const axis = _zipDir.subVectors(zdz.to, zdz.from);
+      if (zipPick.end !== 'from') axis.negate();
+      P.yaw = Math.atan2(-axis.x, -axis.z);
       stat('ziplines');
       P.vel.set(0, 0, 0);
       P.grounded = false;
@@ -995,7 +1040,7 @@ export function createPlayer(world, hooks) {
         P.jumpBuffer -= dt;
         if (P.grounded) { doJump(); P.jumpBuffer = 0; }
       }
-    } else {
+    } else if (P.moveState !== 'wallrun') {
       jumpQueued = false;
     }
 
@@ -1015,7 +1060,7 @@ export function createPlayer(world, hooks) {
             world.burst(new THREE.Vector3(P.pos.x, P.pos.y + 0.4, P.pos.z), 0x5ad7ff, 12, { life: 0.55, spread: 1.8, upBias: 2.2, gravity: -4, additive: true, size: 0.16 });
           }
         } else if (b.name === 'wallrunZone' && P.moveState === 'normal' && !P.grounded && P.wallCooldown <= 0 && Math.abs(P.vel.y) < 7.2) {
-          if (b.tangent && P.vel.dot(b.tangent) > 5.8) {
+          if (b.tangent && Math.abs(P.vel.dot(b.tangent)) > 5.8) {
             enterWallrun(b);
             break;
           }
@@ -1036,7 +1081,7 @@ export function createPlayer(world, hooks) {
     if (P.moveState === 'wallrun') {
       const wz = P.wallrun.zone;
       P.wallrun.time += dt;
-      const tangent = wz.tangent;
+      const tangent = P.wallrun.tangent;
       const normal = wz.wallNormal;
       P.wallNormal.copy(normal);
       P.wallSide = computeWallSide(normal, tangent);
@@ -1056,7 +1101,7 @@ export function createPlayer(world, hooks) {
       audio.setLoop('wall', { gain: 0.1, freq: 340 }, 0.08);
       const progress = P.pos.dot(tangent);
       if (jumpQueued) { jumpQueued = false; wallJump(false); }
-      else if (progress >= wz.endT - 0.6 || P.wallrun.time > skillEffect.wallrunTime()) wallJump(true);
+      else if (progress >= P.wallrun.endT - 0.6 || P.wallrun.time > skillEffect.wallrunTime()) wallJump(true);
       return;
     }
 
@@ -1070,9 +1115,13 @@ export function createPlayer(world, hooks) {
     if (P.grounded && groundBox && groundBox.kind === 'bounce' && !P.onBounce) {
       P.onBounce = true;
       P.grounded = false;
-      const lv = groundBox.launch || new THREE.Vector3(12.8, 14.2, 0);
-      P.yaw = groundBox.launchYaw !== undefined ? groundBox.launchYaw : Math.atan2(-lv.x, -lv.z);
-      P.vel.copy(lv);
+      P.vel.copy(heading(move)).multiplyScalar(groundBox.launchSpeed);
+      P.vel.y = groundBox.launchLift;
+      if (P.slide) {
+        P.slide = null;
+        P.moveState = 'normal';
+        audio.stopLoop('slide', 0.15);
+      }
       P.pos.y = groundBox.max.y + 0.02;
       P.fallStartY = P.pos.y;
       P.fovKick = 6;
@@ -1088,10 +1137,14 @@ export function createPlayer(world, hooks) {
     /* 动能加速带（Kinetic Boost Pad） */
     if (P.grounded && groundBox && groundBox.kind === 'boost' && P.boostCd <= 0) {
       P.boostCd = 0.65;
-      const bd = groundBox.boostDir || forwardVec();
+      const bd = heading(move);
       const boostSpd = Math.max(18.2, horizSpeed() + 5.2) * skillEffect.sprintMult();
       P.vel.x = bd.x * boostSpd;
       P.vel.z = bd.z * boostSpd;
+      if (P.slide) {
+        P.slide.dir.copy(bd);
+        P.slide.speed = boostSpd;
+      }
       P.momentum = 1.0;
       P.fovKick = Math.max(P.fovKick, 8.0);
       P.trauma = Math.max(P.trauma, 0.2);
@@ -1101,7 +1154,7 @@ export function createPlayer(world, hooks) {
       world.burst(new THREE.Vector3(P.pos.x, P.pos.y + 0.15, P.pos.z), 0x4ef0ff, 18, { life: 0.45, spread: 2.2, upBias: 0.5, gravity: 2, additive: true, size: 0.15 });
       hooks.onToast('⚡ 动能加速带 · KINETIC BOOST', 1100);
     }
-    if (P.grounded && (!groundBox || groundBox.kind !== 'bounce')) P.onBounce = false;
+    if (!groundBox || groundBox.kind !== 'bounce') P.onBounce = false;
 
     /* 落地结算 */
     if (P.grounded && !wasGrounded) {
@@ -1260,6 +1313,8 @@ export function createPlayer(world, hooks) {
     const safeDt = Math.min(Math.max(dt || 0, 1e-5), 0.05);
     stepPhysics(safeDt);
     updateTelemetry(safeDt);
+    const dir = heading(hooks.getMoveInput());
+    world.setPadHeading(Math.atan2(-dir.z, dir.x));
   }
 
   return { P, update, respawn, reset, die, teleport, queueJump, queueInteract, quickTurn, triggerDash, queuePerfectRoll, pushCamEvent };
