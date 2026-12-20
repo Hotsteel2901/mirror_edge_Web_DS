@@ -626,7 +626,11 @@ export function createPlayer(world, hooks) {
     if (z.mode === 'down') {
       /* 下滑：自动匀速 */
       z.s += 14.5 * skillEffect.zipSpeed() * dt;
-      if (z.s >= z.len * zd.releaseT) { exitZipline('down'); return; }
+      if (z.s >= z.len * zd.releaseT) {
+        P.pos.lerpVectors(zd.from, zd.to, zd.releaseT);
+        exitZipline('down');
+        return;
+      }
       const t = clamp(z.s / z.len, 0, 1);
       P.pos.lerpVectors(zd.from, zd.to, t);
       P.yaw = Math.atan2(-dir.x, -dir.z);
@@ -871,24 +875,8 @@ export function createPlayer(world, hooks) {
       const d = Math.hypot(dxc, dzc);
       if (d < cd) { cd = d; climbNear = c; }
     }
-    let zipPick = null;
-    for (const z of world.zips) {
-      /* 便宜的高度粗筛 + 轴粗筛 */
-      if (P.pos.y < z.to.y - 3.6 || P.pos.y > z.from.y + 1.4) continue;
-      if (P.pos.x < z.from.x - 2.7 && P.pos.x < z.to.x - 2.7) continue;
-      if (P.pos.x > z.from.x + 2.7 && P.pos.x > z.to.x + 2.7) continue;
-      if (P.pos.z < z.from.z - 2.7 && P.pos.z < z.to.z - 2.7) continue;
-      if (P.pos.z > z.from.z + 2.7 && P.pos.z > z.to.z + 2.7) continue;
-      const df = Math.hypot(P.pos.x - z.from.x, P.pos.z - z.from.z);
-      if (df < 2.7 && P.pos.y > z.from.y - 3.6 && P.pos.y < z.from.y + 1.4) {
-        if (!zipPick || df < zipPick.dist) zipPick = { zd: z, end: 'from', dist: df };
-      }
-      const dt2 = Math.hypot(P.pos.x - z.to.x, P.pos.z - z.to.z);
-      if (dt2 < 2.7 && P.pos.y > z.to.y - 3.6 && P.pos.y < z.to.y + 1.4) {
-        if (!zipPick || dt2 < zipPick.dist) zipPick = { zd: z, end: 'to', dist: dt2 };
-      }
-    }
-    if (P.moveState === 'normal' && climbNear && cd < 0.95 && P.pos.y > climbNear.baseY - 1.2 && P.pos.y < climbNear.topY - 0.5 && (move.y > 0.2 || interactTimer > 0)) {
+    const zipPick = interactTimer > 0 && world.zipHandle(P);
+    if (!zipPick && P.moveState === 'normal' && climbNear && cd < 0.95 && P.pos.y > climbNear.baseY - 1.2 && P.pos.y < climbNear.topY - 0.5 && (move.y > 0.2 || interactTimer > 0)) {
       P.moveState = 'climb';
       P.climb = { data: climbNear };
       P.grounded = false;
@@ -899,7 +887,7 @@ export function createPlayer(world, hooks) {
       audio.startLoop('wall', 0.05);
       return;
     }
-    if (P.moveState === 'normal' && zipPick && P.grounded && interactTimer > 0) {
+    if (zipPick) {
       const zdz = zipPick.zd;
       const len = zdz.from.distanceTo(zdz.to);
       const slope = Math.max(0.08, (zdz.from.y - zdz.to.y) / Math.max(1, len));

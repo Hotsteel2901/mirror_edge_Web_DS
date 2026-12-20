@@ -163,6 +163,18 @@ const dom = {
 
 dom.setSens.value = settings.sens;
 dom.setFov.value = settings.fov;
+const menuTools = document.querySelectorAll('#menu .tools button');
+for (const button of menuTools) {
+  button.addEventListener('click', () => {
+    const expand = button.getAttribute('aria-expanded') !== 'true';
+    for (const other of menuTools) {
+      const active = expand && other === button;
+      other.setAttribute('aria-expanded', String(active));
+      document.getElementById(other.getAttribute('aria-controls')).hidden = !active;
+    }
+    if (expand) button.scrollIntoView({ block: 'center' });
+  });
+}
 dom.setQuality.value = settings.quality;
 dom.setRT.value = settings.rt || 'low';
 dom.setTime.value = settings.timeOfDay || 'morning';
@@ -396,6 +408,8 @@ document.addEventListener('keydown', (e) => {
     else if (e.code === 'Escape') { closeChat(); e.preventDefault(); }
     return;
   }
+  if (e.code !== 'Escape' && (e.isComposing || e.target.closest?.('input,textarea,select,[contenteditable=true]')
+    || (e.target.closest?.('button') && (e.code === 'Space' || e.code === 'Enter') && !e.target.closest('.hidden')))) return;
   if (ultra.emoteOpen) {
     if (e.code === 'Escape') ultra.toggleEmoteWheel(false);
     else if (e.code !== 'Tab' && e.code !== 'Enter' && e.code !== 'Space') e.preventDefault();
@@ -759,12 +773,11 @@ function createCoin(x, y, z, id, value = 1) {
 }
 function collectWorldCoins() {
   if (P.moveState === 'dead') return;
-  const list = world.coins;
-  const radiusSquared = skillEffect.coinRadius() ** 2;
+  const radius = skillEffect.coinRadius();
+  const radiusSquared = radius * radius;
   let collected = false;
-  for (let i = 0; i < list.length; i++) {
-    const c = list[i];
-    if (c.taken) continue;
+  world.nearbyCoins(P.pos, radius, (c, i) => {
+    if (c.taken) return;
     const dx = P.pos.x - c.x, dz = P.pos.z - c.z;
     const dy = Math.abs(P.pos.y - c.y);
     if (dx * dx + dz * dz < radiusSquared && dy < 2.9) {
@@ -782,21 +795,28 @@ function collectWorldCoins() {
         checkAchievements();
       }
     }
-  }
+  });
   if (collected) {
     saveJSON('mirrorweb-coins', [...collectedCoinIds]);
     net.sendEvent('coin', { c: stats.coins });
   }
 }
+let nearestCoin = null;
+let nextSearch = 0;
 function nearestCoinPos() {
+  const now = performance.now();
+  if (now < nextSearch && !nearestCoin?.taken) return nearestCoin;
+  nextSearch = now + 100;
   let best = null, bd = Infinity;
-  for (const c of world.coins) {
-    if (c.taken) continue;
+  const consider = c => {
+    if (c.taken) return;
     const d = (c.x - P.pos.x) ** 2 + (c.y - P.pos.y) ** 2 + (c.z - P.pos.z) ** 2;
-    if (d > 250 * 250) continue;
-    if (d < bd) { bd = d; best = c; }
-  }
-  return best; /* 直接返回金币对象，避免每帧分配 Vector3 */
+    if (d < bd && d <= 250 * 250) { bd = d; best = c; }
+  };
+  world.nearbyCoins(P.pos, 48, consider);
+  if (bd > 48 * 48) world.coins.forEach(consider);
+  nearestCoin = best;
+  return best;
 }
 
 /* ------------------------------------------------------- 计时挑战 + 幽灵 */
@@ -1449,6 +1469,7 @@ const RV_RED = new THREE.Color(0xff2400);
 const rvDir = new THREE.Vector3();
 const rvTo = new THREE.Vector3();
 let rvTimer = 0;
+const glowing = new Set();
 function updateRunnerVision(dt) {
   const speed01 = clamp(Math.hypot(P.vel.x, P.vel.z) / PHYS.SPRINT_SPEED, 0, 1);
   const boosting = P.moveState === 'wallrun' || P.moveState === 'zipline' || P.moveState === 'vault';
@@ -1469,16 +1490,20 @@ function updateRunnerVision(dt) {
       scored.push({ e, score });
     }
     scored.sort((a, b) => b.score - a.score);
-    for (const e of world.highlight) e.targetGlow = 0;
+    for (const e of glowing) e.targetGlow = 0;
     for (let i = 0; i < Math.min(3, scored.length); i++) {
+      glowing.add(scored[i].e);
       scored[i].e.targetGlow = clamp(0.25 + speed01 * 0.85, 0.25, 1) * (i === 0 ? 1 : 0.5);
     }
   }
-  for (const e of world.highlight) {
+  for (const e of glowing) {
     const target = e.targetGlow || 0;
     if (Math.abs(e.glow - target) < 0.01 && target !== 0) continue;
-    if (Math.abs(e.glow - target) < 0.01 && e.glow === 0) continue;
     e.glow = damp(e.glow, target, 9, dt);
+    if (!target && e.glow < 0.01) {
+      e.glow = 0;
+      glowing.delete(e);
+    }
     for (let i = 0; i < e.mats.length; i++) {
       const m = e.mats[i];
       const base = e.base[i];
@@ -1490,7 +1515,8 @@ function updateRunnerVision(dt) {
 
 /* ------------------------------------------------------- 速度特效 */
 const fxCtx = dom.fxCanvas ? dom.fxCanvas.getContext('2d') : null;
-let fxW = 0, fxH = 0, fxAcc = 0;
+let fxW = 0, fxH = 0, fxAcc = 0, fxDirty = false;
+const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)");
 const streaks = Array.from({ length: 90 }, () => ({ a: rand(Math.PI * 2), len: rand(0.12, 0.55), w: rand(0.6, 2.2), o: rand(0.25, 1) }));
 function resizeFx() {
   if (!dom.fxCanvas) return;
@@ -1501,7 +1527,11 @@ function resizeFx() {
 resizeFx();
 function updateSpeedFx(dt) {
   if (!fxCtx) return;
-  if (settings.speedLines === false) { fxCtx.clearRect(0, 0, fxW, fxH); return; }
+  if (settings.quality === 'low' || settings.speedLines === false || reducedMotion.matches) {
+    if (fxDirty) fxCtx.clearRect(0, 0, fxW, fxH);
+    fxDirty = false;
+    return;
+  }
   fxAcc += dt;
   if (fxAcc < 0.033) return;
   fxAcc = 0;
@@ -1509,13 +1539,16 @@ function updateSpeedFx(dt) {
   const speed01 = clamp((hs - 6.5) / (PHYS.SPRINT_SPEED - 6.5), 0, 1);
   const flow01 = flow.timer > 0 ? (flow.mult - 1) / 4 : 0;
   const intensity = clamp(speed01 * 0.75 + flow01 * 0.35 + P.fovKick * 0.03, 0, 1);
-  fxCtx.clearRect(0, 0, fxW, fxH);
-  if (intensity < 0.02) return;
+  if (fxDirty) fxCtx.clearRect(0, 0, fxW, fxH);
+  fxDirty = intensity >= 0.02;
+  if (!fxDirty) return;
   const cx = fxW / 2, cy = fxH / 2;
   const t = performance.now() * 0.001;
   fxCtx.save();
   fxCtx.globalCompositeOperation = 'lighter';
-  for (const s of streaks) {
+  const count = touch?.active ? 54 : streaks.length;
+  for (let i = 0; i < count; i++) {
+    const s = streaks[i];
     const jitter = Math.sin(t * 3 + s.a * 7) * 0.04;
     const a = s.a + jitter;
     const r0 = Math.min(fxW, fxH) * (0.42 + 0.1 * Math.sin(t * 2 + s.o * 9));
@@ -1634,13 +1667,7 @@ function updateHUD(dt) {
     const d = Math.hypot(P.pos.x - c.x, P.pos.z - c.z);
     if (d < nd) { nd = d; nearest = c; }
   }
-  let zipNear = null, zdd = 3.0, zipEnd = 'from';
-  for (const z of world.zips) {
-    const df = Math.hypot(P.pos.x - z.from.x, P.pos.z - z.from.z);
-    if (df < zdd && P.pos.y > z.from.y - 4) { zdd = df; zipNear = z; zipEnd = 'from'; }
-    const dt2 = Math.hypot(P.pos.x - z.to.x, P.pos.z - z.to.z);
-    if (dt2 < zdd && P.pos.y > z.to.y - 4) { zdd = dt2; zipNear = z; zipEnd = 'to'; }
-  }
+  const zipHandle = world.zipHandle(P);
   let meleeNear = 1e9;
   if (combat) {
     for (const g of combat.guards) {
@@ -1650,8 +1677,8 @@ function updateHUD(dt) {
     }
   }
   const isTouch = !!(touch && touch.active);
-  const canZip = !!(zipNear && zdd < 2.8 && P.grounded && P.pos.y > (zipEnd === 'to' ? zipNear.to.y : zipNear.from.y) - 4);
-  const canPipe = !!(nearest && nd < 1.4 && P.grounded && P.pos.y < nearest.topY - 0.5);
+  const canZip = !!zipHandle;
+  const canPipe = !!(nearest && nd < 0.95 && P.pos.y > nearest.baseY - 1.2 && P.pos.y < nearest.topY - 0.5);
   const canPower = powerRun?.inRange(P);
   if (touch) {
     touch.updateContext({
@@ -1664,13 +1691,13 @@ function updateHUD(dt) {
   if (powerRun?.charging) prompt = '保持站位 · 正在接通供电';
   else if (canPower) prompt = isTouch ? '点击 <b>互动</b> 接通节点' : '<b>E</b> 接通节点';
   else if (!storyUI && meleeNear < 3.0) prompt = isTouch ? '点击 <b>缴械</b> · 近战反击（反应时间）' : '<b>F</b> 近战 · 缴械（反应时间）';
-  else if (zipNear && zipEnd === 'to' && zdd < 2.8 && P.grounded && P.pos.y > zipNear.to.y - 4) {
+  else if (zipHandle?.end === 'to') {
     prompt = isTouch ? '点击 <b>互动</b> 抓滑索 · 上推摇杆上爬' : '<b>E</b> 抓住滑索 · 按住 <b>W</b> 上爬';
   }
-  else if (zipNear && zdd < 2.8 && P.grounded && P.pos.y > zipNear.from.y - 4) {
+  else if (canZip) {
     prompt = isTouch ? '点击 <b>互动</b> 滑索下滑' : '<b>E</b> 滑索下滑';
   }
-  else if (nearest && nd < 1.4 && P.grounded && P.pos.y < nearest.topY - 0.5) {
+  else if (canPipe) {
     prompt = isTouch ? '上推摇杆 / 点击 <b>互动</b> 攀爬管道' : '<b>W / E</b> 攀爬管道';
   }
   else if (P.moveState === 'climb' && P.climb && P.pos.y > P.climb.data.topY - 0.6) {
@@ -1943,24 +1970,26 @@ function renderShop() {
     const lv = skillLevel(def.id);
     const cost = skillCost(def.id);
     const maxed = lv >= def.max;
+    const shortfall = cost - profile.credits;
     let dots = '';
     for (let i = 0; i < def.max; i++) dots += '<i class="' + (i < lv ? 'on' : '') + '"></i>';
     return '<div class="scard"><div class="srow"><span class="sname">' + def.icon + ' ' + def.name + '</span>'
       + '<span class="scost">' + (maxed ? '已满级' : cost + ' ¢') + '</span></div>'
       + '<div class="sdesc">' + def.desc + '</div>'
       + '<div class="srow"><div class="srank">' + dots + '</div>'
-      + (maxed ? '' : '<button class="btn small" data-skill="' + def.id + '">升级</button>')
+      + (maxed ? '' : '<button class="btn small" data-skill="' + def.id + '"' + (shortfall > 0 ? ' disabled>还差 ' + shortfall + ' ¢' : '>升级') + '</button>')
       + '</div></div>';
   }).join('');
   dom.skinList.innerHTML = SKINS.map((def) => {
     const owned = profile.skins.includes(def.id);
     const eq = profile.skin === def.id;
     const hex = '#' + def.color.toString(16).padStart(6, '0');
-    return '<div class="kcard ' + (eq ? 'equipped' : owned ? 'owned' : '') + '" data-skin="' + def.id + '">'
+    const missing = def.cost - profile.credits;
+    return '<button type="button" ' + (eq || (!owned && missing > 0) ? 'disabled ' : '') + 'class="kcard ' + (eq ? 'equipped' : owned ? 'owned' : '') + '" data-skin="' + def.id + '">'
       + '<div class="swatch" style="background:' + hex + '"></div>'
       + '<div class="kname">' + def.name + '</div>'
-      + '<div class="kprice ' + (owned ? 'free' : '') + '">' + (eq ? '使用中' : owned ? '已拥有 · 点击装备' : def.cost + ' ¢') + '</div>'
-      + '</div>';
+      + '<div class="kprice ' + (owned ? 'free' : '') + '">' + (eq ? '使用中' : owned ? '已拥有 · 点击装备' : def.cost + ' ¢' + (missing > 0 ? ' · 差 ' + missing : '')) + '</div>'
+      + '</button>';
   }).join('');
   dom.skillList.querySelectorAll('button[data-skill]').forEach((btn) => {
     btn.addEventListener('click', () => {
@@ -2110,7 +2139,7 @@ function resetRun() {
   camDir.reset(settings.fov);
   Object.assign(stats, {
     jumps: 0, deaths: 0, maxSpeed: 0, distance: 0, airTimeTotal: 0,
-    coins: collectedCoinIds.size, wallruns: 0, ziplines: 0, springs: 0, slides: 0, mantles: 0, vaults: 0,
+    coins: world.coins.filter(c => c.taken).length, wallruns: 0, ziplines: 0, springs: 0, slides: 0, mantles: 0, vaults: 0,
     gates: 0, routesDone: 0, trialsDone: 0, records: 0,
   });
   flow.score = 0; flow.chain = 0; flow.mult = 1; flow.timer = 0;

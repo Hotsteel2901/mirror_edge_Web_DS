@@ -1,0 +1,48 @@
+#menu {background:linear-gradient(120deg,#bacfdbcc,#39516acc);backdrop-filter:blur(5px)}
+#menu .card {width:min(950px,95vw);padding:0 24px 18px;border:0;border-radius:12px;background:#101b27;box-shadow:0 25px 85px #0d203b55;scrollbar-width:thin}
+#menu .city-header {margin:0 -24px;padding:31px 30px 24px;background:#edf6fa url(skyline.svg) right bottom/auto 100% no-repeat;color:#152a3d}
+#menu .tag {display:inline-block;background:transparent;border:0;padding:0;letter-spacing:3px;color:#42647c;font:700 11px monospace}
+#menu h1 {font:italic 950 clamp(36px,5vw,65px)/1.08 Arial,sans-serif;letter-spacing:-.065em;color:#132639;margin:7px 0 5px;text-shadow:none}
+#menu h1 .edge {color:#e91d32;text-shadow:none}
+#menu .subtitle {font-weight:700;color:#28475e;letter-spacing:4px}
+#menu .launch {display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin:19px 0}
+#menu .btn,#menu .me-sc-actions button,.scard .btn {border-radius:5px;box-shadow:none;min-height:39px;letter-spacing:1px}
+#menu #btn-start {background:#ec2537;color:white;min-width:190px;min-height:46px;margin:0;border:none}
+#menu #btn-open-settings-menu {margin-left:auto}
+#menu .me-story-card {margin:0 0 16px;padding:17px 18px;border:1px solid #324459;border-left:4px solid #ff3845;background:linear-gradient(105deg,#213347,#172533);border-radius:6px;box-shadow:none}
+#menu .me-sc-hook {font-size:14px;line-height:1.65;color:#deeaf5}
+#menu .me-sc-title {font-size:19px}
+#menu .me-sc-btn-primary {background:#fff;color:#152a3d;border:0}
+#menu .me-sc-meta,#menu .me-sc-pips,#menu #menu-best {color:#adc0d0!important}
+#menu .tools {display:flex;flex-wrap:wrap;gap:7px;border-top:1px solid #304355;padding:14px 0 6px}
+.tools button {flex:1;min-height:40px;border:none;border-radius:4px;color:#cbd9ea;background:#203143;font:600 13px inherit;cursor:pointer}
+.tools button[aria-expanded=true],.tools button:hover {background:#c7eafc;color:#132639}
+#menu .menu-grid {display:block}
+#menu .menu-grid>div:not([hidden]) {padding:12px 4px 4px}
+#menu .settings-row {font-size:14px;min-height:35px}
+#menu .settings-row select,#menu .settings-row input[type=text] {font-size:14px;max-width:65%;min-height:32px}
+#menu .desktop-keys {font-size:13px;gap:8px}
+#menu .amui-menu-hero {box-shadow:none;border-color:#47637a;background:#172533}
+#menu button:focus-visible,.card button:focus-visible {outline:3px solid #5ad7ff;outline-offset:2px}
+.scard button:disabled,.kcard:disabled {cursor:default;opacity:.72;transform:none}
+.kcard.equipped:disabled {opacity:1}
+#hud-top,.qbtn,#speed-box {font-variant-numeric:tabular-nums}
+@media(max-width:780px){
+ #menu .city-header {background-size:auto 78%;background-position:calc(100% + 65px) bottom;padding:22px 17px}
+ #menu .card {padding:0 14px 12px}
+ #menu .city-header {margin:0 -14px;background-image:linear-gradient(90deg,#edf6fa 31%,transparent 80%),url(skyline.svg);background-size:100% 100%,auto 78%;background-position:0 0,calc(100% + 65px) bottom}
+ #menu .subtitle {font-size:10px;letter-spacing:2px}
+ #menu .launch {gap:6px;margin:12px 0}
+ #menu #btn-start {width:100%}
+ #menu .launch .btn.ghost {flex:1;font-size:12px;padding:6px 2px;margin:0}
+ #menu .me-story-card {padding:12px}
+ #menu .me-sc-body,#menu .me-sc-top {flex-wrap:wrap;gap:8px}
+ #menu .me-sc-actions {flex-wrap:wrap;justify-content:flex-start}
+ #menu .me-sc-actions button {font-size:12px;padding:7px}
+ #menu .desktop-keys {grid-template-columns:1fr}
+ #menu .settings-row input[type=text] {font-size:16px}
+ #menu .tools button {min-height:44px}
+}
+@media(prefers-reduced-motion:reduce){
+ #menu *, .hud *, .overlay {animation:none!important;transition:none!important}
+}

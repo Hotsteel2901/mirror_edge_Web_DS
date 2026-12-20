@@ -6,416 +6,144 @@ import {
   dailySeed, dailyInfo, completeDaily,
 } from './profile.js';
 
-/* =========================================================================
-   镜之边缘（2008）六章主线剧情战役 · 城市委托 · 每日挑战
-   -------------------------------------------------------------------------
-   · 6 章连贯主线（story-1 ~ story-6，完整兼容 profile.story >= 6 成就）：
-     01 逃离 (Flight)             02 热线 (Heat)
-     03 皮兰德洛 (Pirandello Kruger) 04 高处的眼睛 (Surveillance)
-     05 凯特 (Kate)               06 碎片大厦 (The Shard)
-   · 多阶段目标机制：
-     - reach : 抵达屋顶信标
-     - clear : 肃清/缴械指定屋顶敌对小队（支持 4 种 CPF / PK / 伊卡洛斯兵种）
-     - hack  : 抵近终端/服务器持续接入（可闪避再继续，进度缓慢衰减）
-     - evade : 警报拉响下极速撤离至安全屋
-   · 加密无线电对话：开场 / 阶段切换 / 战斗遭遇 / 章节结算触发，不打断跑酷
-   · 四种自由委托（递送 / 脱逃 / 侦查 / 追踪截击+无人机护卫）与每日挑战
-   ========================================================================= */
-
+// Preserve chapter IDs and progression across campaign revisions.
+const radio = (speaker, text) => [{ speaker, text, duration: Math.max(3.2, text.length * 0.145) }];
 const STORY = [
   {
-    id: 'story-1',
-    chapterNum: 1,
-    tag: 'CHAPTER 01',
-    name: '第一章 · 逃离',
-    enName: 'FLIGHT',
-    kind: 'campaign',
-    hook: '例行屋顶投递突发变故——凯特遭陷害谋杀波普，突破 CPF 巡逻警封锁跃向撤离点。',
-    desc: '把信使包裹送抵金融城屋顶；回应凯特的紧急求救，突破 2 名 CPF 巡逻警封锁线并跃向撤离信标。',
-    reward: { credits: 160, xp: 120 },
-    time: 215,
+    id: 'story-1', chapterNum: 1, tag: 'CHAPTER 01', kind: 'campaign',
+    name: '第一章 · 潮线', enName: 'HIGH WATER',
+    hook: '停电第七分钟，早已拆掉的防汛站发来了今晚的潮位。',
+    desc: '取回潮位纸带 → 清出通往广播台的屋顶 → 把纸带送到备用天线',
+    time: 215, reward: { credits: 160, xp: 120 },
     enemiesLabel: 'CPF 巡逻警 ×2',
-    introDialogue: [
-      { speaker: 'MERC', callsign: '墨克 // 调度频道', text: '费丝，今天只是常规屋顶投递。沿着跑者视觉的红色路线把包裹放进信标。', duration: 4.2 },
-      { speaker: 'FAITH', callsign: '费丝 // RUNNER-01', text: '收到，墨克。屋顶风很大，但视野很干净——这就出发。', duration: 3.4 },
-    ],
-    completeDialogue: [
-      { speaker: 'FAITH', callsign: '费丝 // RUNNER-01', text: '我脱身了！墨克，凯特绝不可能杀波普，有人把整个现场嫁祸给了她。', duration: 4.2 },
-      { speaker: 'MERC', callsign: '墨克 // 调度频道', text: '冷静，费丝。CPF 正在封锁全城，先稳住呼吸——我去查波普案的线头。', duration: 4.2 },
-    ],
+    introDialogue: radio('LIN', '阿岑，去取那卷纸。老站的打印机靠潮汐发电，停电也能走。'),
+    completeDialogue: radio('CEN', '纸背上有我爸的字。他说，听见三声短哨就往高处跑。'),
     stageDefs: [
-      {
-        type: 'reach',
-        label: '投递屋顶信使包裹',
-        dist: [50, 95],
-        minSize: 10,
-        onCompleteDialogue: [
-          { speaker: 'KATE', callsign: '凯特 // 紧急频段', text: '费丝！波普死在办公室里，他们把枪塞进我手里——CPF 正在封锁整栋楼！', duration: 4.6 },
-          { speaker: 'MERC', callsign: '墨克 // 调度频道', text: '见鬼，屋顶上全是 CPF 蓝衣巡逻警！费丝，前方天台被封锁了！', duration: 3.8 },
-        ],
+      { type: 'reach', label: '取回潮位纸带', dist: [50,95], minSize: 10,
+        onCompleteDialogue: radio('CEN', '水位两米七？堤顶才两米四！'),
       },
-      {
-        type: 'clear',
-        label: '突破 CPF 巡逻警封锁',
-        dist: [65, 115],
-        minSize: 12,
-        squad: ['patrol', 'patrol'],
-        squadTag: 'ch1-cordon',
-        onStartDialogue: [
-          { speaker: 'MERC', callsign: '墨克 // 战术提示', text: '别停下来硬拼！助跑滑铲扫踢、凌空飞踢，或者贴近正面等武器【红闪】瞬间按 F 缴械！', duration: 5.0 },
-        ],
-        onCompleteDialogue: [
-          { speaker: 'FAITH', callsign: '费丝 // RUNNER-01', text: '封锁线开了！给我一条最近的撤离线，墨克！', duration: 3.2 },
-        ],
+      { type: 'clear', label: '清出通往广播台的屋顶', dist: [65,115], minSize: 12, squad: ['patrol','patrol'], squadTag: 'ch1-cordon',
+        onCompleteDialogue: radio('LIN', '我把纸带扫进去了。等等，广播台还在循环昨天的晴天预报。'),
       },
-      {
-        type: 'reach',
-        label: '跃向屋顶撤离信标',
-        dist: [75, 130],
-        minSize: 10,
-        alarm: 24,
-        onStartDialogue: [
-          { speaker: 'CPF', callsign: 'CPF-TAC // 截获频段', text: '所有屋顶单位注意，目标信使突破封锁线，立即拦截！', duration: 3.6 },
-          { speaker: 'MERC', callsign: '墨克 // 调度频道', text: '别回头，一口气冲到撤离信标——只要你还在高速奔跑，他们就很难打中你！', duration: 4.2 },
-        ],
+      { type: 'reach', label: '把纸带送到备用天线', dist: [75,130], minSize: 10, alarm: 24,
       },
     ],
   },
   {
-    id: 'story-2',
-    chapterNum: 2,
-    tag: 'CHAPTER 02',
-    name: '第二章 · 热线',
-    enName: 'HEAT',
-    kind: 'campaign',
-    hook: '穿越金融城屋顶接入杰克奈夫线人终端，突破 CPF 特警火力封锁并甩开全城追捕。',
-    desc: '沿金融城屋顶线找到杰克奈夫的加密终端，清除或缴械 CPF 特警守卫，在全城警报下撤离至安全屋。',
-    reward: { credits: 220, xp: 170 },
-    time: 235,
+    id: 'story-2', chapterNum: 2, tag: 'CHAPTER 02', kind: 'campaign',
+    name: '第二章 · 失声', enName: 'DEAD AIR',
+    hook: '一段被剪掉的呼救，藏在每隔十一秒响起的报时声里。',
+    desc: '追踪异常报时声 → 解除监听站封锁 → 还原被剪掉的录音 → 带着原声撤出追踪区',
+    time: 235, reward: { credits: 220, xp: 170 },
     enemiesLabel: 'CPF 巡逻警 + 特警小队',
-    introDialogue: [
-      { speaker: 'MERC', callsign: '墨克 // 调度频道', text: '波普的案子水很深。我联系了老线人杰克奈夫，他在金融城屋顶留了加密终端。', duration: 4.5 },
-      { speaker: 'FAITH', callsign: '费丝 // RUNNER-01', text: '杰克奈夫向来只认钱……但为了凯特，我去拿他的情报。', duration: 3.6 },
-    ],
-    completeDialogue: [
-      { speaker: 'MERC', callsign: '墨克 // 调度频道', text: '数据解开了——背后是「皮兰德洛·克鲁格」私营安保集团，他们正在接管 CPF。', duration: 4.5 },
-      { speaker: 'FAITH', callsign: '费丝 // RUNNER-01', text: '皮兰德洛·克鲁格……那我们就顺着这条线摸进他们的老巢。', duration: 3.6 },
-    ],
+    introDialogue: radio('LIN', '听，报时之前有人吸气。帮我把屋顶的监听头接回去。'),
+    completeDialogue: radio('HE', '我叫小禾。渡口还有四十一个人。你能听见我吗？'),
     stageDefs: [
-      {
-        type: 'reach',
-        label: '穿越金融城屋顶线',
-        dist: [70, 125],
-        district: 'DOWNTOWN',
-        minSize: 10,
-        onCompleteDialogue: [
-          { speaker: 'MERC', callsign: '墨克 // 调度频道', text: '小心！前方的终端天台部署了 CPF 特警，他们手里是带激光瞄准的突击步枪。', duration: 4.4 },
-        ],
+      { type: 'reach', label: '追踪异常报时声', dist: [70,125], district: 'DOWNTOWN', minSize: 10,
+        onCompleteDialogue: radio('CEN', '这里有两套音轨，公开频道比原声短了十一秒。'),
       },
-      {
-        type: 'clear',
-        label: '压制终端 CPF 特警守卫',
-        dist: [75, 130],
-        district: 'DOWNTOWN',
-        minSize: 13,
-        squad: ['patrol', 'swat', 'swat'],
-        squadTag: 'ch2-swat',
-        onStartDialogue: [
-          { speaker: 'MERC', callsign: '墨克 // 战术提示', text: '看到红色激光瞄准就立刻侧向冲刺或墙跑，用墙跑飞踢能把特警踢转 180° 直接背袭缴械！', duration: 5.0 },
-        ],
+      { type: 'clear', label: '解除监听站封锁', dist: [75,130], district: 'DOWNTOWN', minSize: 13, squad: ['patrol','swat','swat'], squadTag: 'ch2-swat',
+        onCompleteDialogue: radio('LIN', '站里清了。把接头按紧，别让风吹松。'),
       },
-      {
-        type: 'hack',
-        label: '接入杰克奈夫加密终端',
-        sameRoof: true,
-        hackDuration: 3.4,
-        onStartDialogue: [
-          { speaker: 'JACKNIFE', callsign: '杰克奈夫 // 匿名中继', text: '想救你妹妹就查查「皮兰德洛·克鲁格」和「伊卡洛斯」……终端连上了，快拿走别牵连我。', duration: 4.6 },
-        ],
+      { type: 'hack', label: '还原被剪掉的录音', sameRoof: true, hackDuration: 3.4,
+        onCompleteDialogue: radio('CEN', '听到了！有人在数人数。快离开天线，他们在定位你。'),
       },
-      {
-        type: 'evade',
-        label: '摆脱追捕抵达安全屋',
-        dist: [105, 165],
-        minSize: 10,
-        alarm: 40,
-        onStartDialogue: [
-          { speaker: 'CPF', callsign: 'CPF-TAC // 截获频段', text: '终端遭到非法入侵！增援小队已锁定金融城屋顶，全面封锁！', duration: 3.8 },
-          { speaker: 'MERC', callsign: '墨克 // 调度频道', text: '资料到手了！甩开他们，冲回老城方向的安全屋信标！', duration: 3.6 },
-        ],
+      { type: 'evade', label: '带着原声撤出追踪区', dist: [105,165], minSize: 10, alarm: 40,
       },
     ],
   },
   {
-    id: 'story-3',
-    chapterNum: 3,
-    tag: 'CHAPTER 03',
-    name: '第三章 · 皮兰德洛',
-    enName: 'PIRANDELLO KRUGER',
-    kind: 'campaign',
-    hook: '潜入 PK 安保天台获取「伊卡洛斯计划」黑箱，迎战重装防暴与首名伊卡洛斯追捕警！',
-    desc: '潜入皮兰德洛·克鲁格屋顶中枢，击溃特警与重装防暴守卫，窃取黑箱并在撤离途中击退伊卡洛斯追捕警伏击。',
-    reward: { credits: 290, xp: 230 },
-    time: 255,
-    enemiesLabel: '特警 + 重装防暴 + 伊卡洛斯追捕警',
-    introDialogue: [
-      { speaker: 'MERC', callsign: '墨克 // 调度频道', text: '皮兰德洛·克鲁格把「伊卡洛斯计划」的加密黑箱藏在安保天台，我们必须拿到它。', duration: 4.5 },
-      { speaker: 'CELESTE', callsign: '赛莱斯特 // RUNNER-04', text: '费丝，这趟活太危险了……PK 的人不一样，别为了凯特把命搭进去。', duration: 4.2 },
-      { speaker: 'FAITH', callsign: '费丝 // RUNNER-01', text: '她是我唯一的家人，赛莱斯特。我不会停手的。', duration: 3.4 },
-    ],
-    completeDialogue: [
-      { speaker: 'FAITH', callsign: '费丝 // RUNNER-01', text: '呼……那种黑衣追捕警居然会跨楼追我！伊卡洛斯计划就是冲着所有信使来的！', duration: 4.6 },
-      { speaker: 'MERC', callsign: '墨克 // 调度频道', text: '更糟的是，他们用监控中继锁定了整个屋顶网络。准备瘫痪他们的高空之眼。', duration: 4.4 },
-    ],
+    id: 'story-3', chapterNum: 3, tag: 'CHAPTER 03', kind: 'campaign',
+    name: '第三章 · 回流', enName: 'BACKFLOW',
+    hook: '城防把潮水引向旧港。开闸单上签着一位故人的名字。',
+    desc: '找到泵站值班台 → 夺回水闸控制室 → 抄录开闸指令 → 击退追兵保住底单',
+    time: 255, reward: { credits: 290, xp: 230 },
+    enemiesLabel: '特警 + 重装防暴 + 追捕警',
+    introDialogue: radio('LIN', '小禾说码头的水在往上游走。去泵站查查，哪扇闸开了？'),
+    completeDialogue: radio('CEN', '签名是我爸的。他走了六年，这张单却是今天开的。'),
     stageDefs: [
-      {
-        type: 'reach',
-        label: '潜入 PK 安保天台外围',
-        dist: [75, 130],
-        minSize: 10,
+      { type: 'reach', label: '找到泵站值班台', dist: [75,130], minSize: 10,
+        onCompleteDialogue: radio('CEN', '阀门全绿，为什么警报灯被人拧走了？'),
       },
-      {
-        type: 'clear',
-        label: '击溃特警与重装防暴守卫',
-        dist: [75, 135],
-        minSize: 13,
-        squad: ['swat', 'heavy'],
-        squadTag: 'ch3-pk',
-        onStartDialogue: [
-          { speaker: 'MERC', callsign: '墨克 // 战术警报', text: '注意防暴重装单位！正面轻拳会被防暴盾弹开——用滑铲扫踢、凌空飞踢破防，或绕到背后直接缴械！', duration: 5.2 },
-        ],
+      { type: 'clear', label: '夺回水闸控制室', dist: [75,135], minSize: 13, squad: ['swat','heavy'], squadTag: 'ch3-pk',
+        onCompleteDialogue: radio('LIN', '柜子右边有台手摇读卡机。接上，我来译码。'),
       },
-      {
-        type: 'hack',
-        label: '下载「伊卡洛斯计划」黑箱',
-        sameRoof: true,
-        hackDuration: 3.8,
-        onCompleteDialogue: [
-          { speaker: 'MERC', callsign: '墨克 // 调度频道', text: '天哪……黑箱里全是我们的跑酷路线训练记录！他们训练出了专抓信使的「伊卡洛斯追捕警」！', duration: 5.0 },
-        ],
+      { type: 'hack', label: '抄录开闸指令', sameRoof: true, hackDuration: 3.8,
+        onCompleteDialogue: radio('CEN', '这张单子每年自动续签。阿岑，身后有人！'),
       },
-      {
-        type: 'clear',
-        label: '击退伊卡洛斯追捕警伏击',
-        dist: [65, 115],
-        minSize: 12,
-        squad: ['pursuit', 'patrol'],
-        squadTag: 'ch3-icarus',
-        alertImmediate: true,
-        alarm: 30,
-        onStartDialogue: [
-          { speaker: 'CPF', callsign: 'ICARUS-01 // 追捕频段', text: '发现目标信使。伊卡洛斯小队切入屋顶，全速拦截！', duration: 3.6 },
-          { speaker: 'MERC', callsign: '墨克 // 战术警报', text: '黑红战术服的就是追捕警！他能跨楼追你且会反推正拳——等他电棍红闪按 F，或用飞踢/滑铲制伏！', duration: 5.2 },
-        ],
+      { type: 'clear', label: '击退追兵保住底单', dist: [65,115], minSize: 12, squad: ['pursuit','patrol'], squadTag: 'ch3-icarus', alertImmediate: true, alarm: 30,
       },
     ],
   },
   {
-    id: 'story-4',
-    chapterNum: 4,
-    tag: 'CHAPTER 04',
-    name: '第四章 · 高处的眼睛',
-    enName: 'SURVEILLANCE',
-    kind: 'campaign',
-    hook: '赛莱斯特示警全城通缉升级——依次接入破坏 3 处屋顶监控中继站并肃清终站守军。',
-    desc: '穿越城区瘫痪 3 处高空监控中继站，在日益密集的特警与追捕警围堵中肃清终站枢纽。',
-    reward: { credits: 340, xp: 270 },
-    time: 275,
+    id: 'story-4', chapterNum: 4, tag: 'CHAPTER 04', kind: 'campaign',
+    name: '第四章 · 盲区', enName: 'BLIND SPOT',
+    hook: '要让闸门停下来，得先让三台互相矛盾的水尺报出同一个时间。',
+    desc: '校准第一处水尺 → 恢复第二处时钟 → 清除终站守卫 → 同步最后一处水尺',
+    time: 275, reward: { credits: 340, xp: 270 },
     enemiesLabel: '特警 + 重装 + 追捕警巡防',
-    introDialogue: [
-      { speaker: 'MERC', callsign: '墨克 // 调度频道', text: '全城屋顶监控上线了。想要查到凯特的押运路线，必须先瘫痪三处监控中继站。', duration: 4.4 },
-      { speaker: 'CELESTE', callsign: '赛莱斯特 // RUNNER-04', text: '费丝，全城通缉已经升到最高级……他们迟早会找到我们所有人的。', duration: 4.2 },
-    ],
-    completeDialogue: [
-      { speaker: 'MERC', callsign: '墨克 // 调度频道', text: '监控网瞎了！我截获了 CPF 的秘密押运调度——凯特正在被转移！', duration: 4.2 },
-      { speaker: 'FAITH', callsign: '费丝 // RUNNER-01', text: '把坐标发给我！不管谁挡在前面，我都要把她带回来。', duration: 3.6 },
-    ],
+    introDialogue: radio('LIN', '校准三处水尺。先接北线，别管屏幕上的水位，读旁边的刻度。'),
+    completeDialogue: radio('CEN', '三台钟齐了。屏幕上露出来的那条白线，是一条能走的屋顶路。'),
     stageDefs: [
-      {
-        type: 'hack',
-        label: '瘫痪监控中继站 1/3',
-        dist: [75, 130],
-        minSize: 12,
-        hackDuration: 3.0,
-        ambientSquad: ['patrol', 'swat'],
-        squadTag: 'ch4-r1',
-        onCompleteDialogue: [
-          { speaker: 'MERC', callsign: '墨克 // 调度频道', text: '一号中继离线，干得漂亮！立刻赶往二号站。', duration: 3.2 },
-        ],
+      { type: 'hack', label: '校准第一处水尺', dist: [75,130], minSize: 12, hackDuration: 3, ambientSquad: ['patrol','swat'], squadTag: 'ch4-r1',
+        onCompleteDialogue: radio('CEN', '第一台慢六年。原来系统一直以为当年的疏散还没结束。'),
       },
-      {
-        type: 'hack',
-        label: '瘫痪监控中继站 2/3',
-        dist: [85, 145],
-        district: 'VIEW',
-        minSize: 12,
-        hackDuration: 3.2,
-        ambientSquad: ['swat', 'pursuit'],
-        squadTag: 'ch4-r2',
-        onStartDialogue: [
-          { speaker: 'CELESTE', callsign: '赛莱斯特 // RUNNER-04', text: '听我说费丝，时代变了……我们这些信使已经没有活路了，为什么还要反抗？', duration: 4.5 },
-          { speaker: 'FAITH', callsign: '费丝 // RUNNER-01', text: '赛莱斯特，你这话是什么意思？', duration: 2.8 },
-        ],
+      { type: 'hack', label: '恢复第二处时钟', dist: [85,145], district: 'VIEW', minSize: 12, hackDuration: 3.2, ambientSquad: ['swat','pursuit'], squadTag: 'ch4-r2',
+        onCompleteDialogue: radio('LIN', '第二台校好了。小禾，把大家带到楼梯上。'),
       },
-      {
-        type: 'clear',
-        label: '肃清终站监控枢纽守军',
-        dist: [85, 145],
-        minSize: 13,
-        squad: ['swat', 'swat', 'heavy'],
-        squadTag: 'ch4-boss',
-        alarm: 28,
-        onStartDialogue: [
-          { speaker: 'CPF', callsign: 'CPF-TAC // 截获频段', text: '三号主枢纽进入一级战备！重装防暴与特警小队死守天台！', duration: 3.8 },
-        ],
+      { type: 'clear', label: '清除终站守卫', dist: [85,145], minSize: 13, squad: ['swat','swat','heavy'], squadTag: 'ch4-boss', alarm: 28,
+        onCompleteDialogue: radio('CEN', '终站安全了。最后一台在风口，稳住。'),
       },
-      {
-        type: 'hack',
-        label: '过载终站中继 3/3',
-        sameRoof: true,
-        hackDuration: 3.5,
+      { type: 'hack', label: '同步最后一处水尺', sameRoof: true, hackDuration: 3.5,
       },
     ],
   },
   {
-    id: 'story-5',
-    chapterNum: 5,
-    tag: 'CHAPTER 05',
-    name: '第五章 · 凯特',
-    enName: 'KATE',
-    kind: 'campaign',
-    hook: '赛莱斯特背叛曝光、墨克安全屋遭突袭！高速截击押运信标，连环破防重装与追捕警。',
-    desc: '在赛莱斯特倒戈与墨克遇袭的双重危机中全速截击凯特的押运信标，击溃重装防暴与追捕警护卫队。',
-    reward: { credits: 420, xp: 340 },
-    time: 265,
-    enemiesLabel: '伊卡洛斯追捕警 ×3 + 重装防暴 + 特警',
-    introDialogue: [
-      { speaker: 'CELESTE', callsign: '赛莱斯特 // 加密频道', text: '抱歉，费丝……为了活下去，我加入了伊卡洛斯计划。我已经把你们的位置交出去了。', duration: 4.8 },
-      { speaker: 'FAITH', callsign: '费丝 // RUNNER-01', text: '赛莱斯特！你出卖了墨克？！墨克，快撤离安全屋！', duration: 3.8 },
-      { speaker: 'MERC', callsign: '墨克 // 剧烈干扰', text: '……枪声……安全屋被破门了！费丝别管我——冲去截击押运信标，救出凯特！', duration: 4.8 },
-    ],
-    completeDialogue: [
-      { speaker: 'KATE', callsign: '凯特 // 微弱信号', text: '费丝……是你吗？他们要把我押上「碎片大厦」顶层停机坪……', duration: 4.4 },
-      { speaker: 'FAITH', callsign: '费丝 // RUNNER-01', text: '撑住，凯特！墨克，不管你在哪儿听着——我要杀上碎片大厦了！', duration: 4.2 },
-    ],
+    id: 'story-5', chapterNum: 5, tag: 'CHAPTER 05', kind: 'campaign',
+    name: '第五章 · 末班船', enName: 'LAST FERRY',
+    hook: '最后一艘渡船已经离岸，空着开向一座废弃的客运站。',
+    desc: '追上渡船的引航信标 → 夺回导航台 → 守住回程航道 → 把靠泊点改到屋顶平台',
+    time: 265, reward: { credits: 420, xp: 340 },
+    enemiesLabel: '追捕警 ×3 + 重装防暴 + 特警',
+    introDialogue: radio('HE', '他们不信我们还在这儿。我把救生衣挂到天线上了，能看见吗？'),
+    completeDialogue: radio('CEN', '看见了，四十一件橙色的。我把船叫回来了，别下楼，等它靠上平台。'),
     stageDefs: [
-      {
-        type: 'reach',
-        label: '高速跨楼截击押运走廊',
-        dist: [85, 145],
-        minSize: 11,
-        alarm: 30,
+      { type: 'reach', label: '追上渡船的引航信标', dist: [85,145], minSize: 11, alarm: 30,
+        onCompleteDialogue: radio('CEN', '引航灯亮了。它在跟着旧航线走！'),
       },
-      {
-        type: 'clear',
-        label: '突破前锋伊卡洛斯拦截',
-        dist: [75, 130],
-        minSize: 13,
-        squad: ['pursuit', 'pursuit', 'swat'],
-        squadTag: 'ch5-van',
-        alertImmediate: true,
-        onStartDialogue: [
-          { speaker: 'CPF', callsign: 'ICARUS-TAC // 截获频段', text: '目标信使正在逼近押运路线，伊卡洛斯前锋小队拦截！', duration: 3.6 },
-        ],
+      { type: 'clear', label: '夺回导航台', dist: [75,130], minSize: 13, squad: ['pursuit','pursuit','swat'], squadTag: 'ch5-van', alertImmediate: true,
+        onCompleteDialogue: radio('LIN', '我能改航线，但得有人把另一头的开关扳回来。'),
       },
-      {
-        type: 'clear',
-        label: '击溃重装防暴与追捕警护卫队',
-        dist: [80, 140],
-        minSize: 13,
-        squad: ['heavy', 'swat', 'pursuit'],
-        squadTag: 'ch5-escort',
-        alertImmediate: true,
-        onStartDialogue: [
-          { speaker: 'FAITH', callsign: '费丝 // RUNNER-01', text: '谁也别想拦我！滑铲破盾、红闪缴械——一个不留！', duration: 3.8 },
-        ],
+      { type: 'clear', label: '守住回程航道', dist: [80,140], minSize: 13, squad: ['heavy','swat','pursuit'], squadTag: 'ch5-escort', alertImmediate: true,
+        onCompleteDialogue: radio('CEN', '开关到位。接入信标，把船领过来。'),
       },
-      {
-        type: 'hack',
-        label: '截获凯特押运定位信标',
-        sameRoof: true,
-        hackDuration: 3.4,
+      { type: 'hack', label: '把靠泊点改到屋顶平台', sameRoof: true, hackDuration: 3.4,
       },
     ],
   },
   {
-    id: 'story-6',
-    chapterNum: 6,
-    tag: 'CHAPTER 06',
-    name: '第六章 · 碎片大厦',
-    enName: 'THE SHARD',
-    kind: 'campaign',
-    hook: '终极登顶！摧毁 3 处核心服务器节点，杀出伊卡洛斯围剿抵达天台停机坪救出凯特。',
-    desc: '冲上金融城制高点连续摧毁 3 处核心监控服务器，突破特警、重装与追捕警混合围剿，抵达天台停机坪救出凯特。',
-    reward: { credits: 600, xp: 520 },
-    time: 325,
+    id: 'story-6', chapterNum: 6, tag: 'CHAPTER 06', kind: 'campaign',
+    name: '第六章 · 第三声哨', enName: 'THREE WHISTLES',
+    hook: '广播只能再撑一分钟。潮峰、渡船和全城的屋顶，都在等一个信号。',
+    desc: '接通应急电源 → 切断过期的疏散录音 → 守住发射阵列 → 上传实时潮位和撤离线 → 到高处发出第三声短哨',
+    time: 325, reward: { credits: 600, xp: 520 },
     enemiesLabel: '全兵种终极围剿（特警/重装/追捕警）',
-    introDialogue: [
-      { speaker: 'MERC', callsign: '墨克 // 微弱频道', text: '咳……费丝……我还活着。碎片大厦的监控核心就在这片屋顶网络顶端。', duration: 4.6 },
-      { speaker: 'MERC', callsign: '墨克 // 微弱频道', text: '过载三处服务器核心，杀上天台停机坪……你知道该怎么做，费丝。', duration: 4.4 },
-      { speaker: 'FAITH', callsign: '费丝 // RUNNER-01', text: '撑住，墨克。今晚，我会把这座纯白牢笼的眼睛彻底砸碎。', duration: 4.0 },
-    ],
-    completeDialogue: [
-      { speaker: 'KATE', callsign: '凯特 // 天台停机坪', text: '费丝！你真的赶到了……监控网全灭了，整座城市都在看着这里！', duration: 4.6 },
-      { speaker: 'FAITH', callsign: '费丝 // RUNNER-01', text: '一切都结束了，凯特。只要我们还在屋顶奔跑，他们就永远抓不住自由。', duration: 4.8 },
-      { speaker: 'MERC', callsign: '墨克 // 调度频道', text: '漂亮的收尾，信使。欢迎回家。', duration: 3.8 },
-    ],
+    introDialogue: radio('HE', '船靠上了。可对岸还有人往地下走，广播里叫他们去坐地铁！'),
+    completeDialogue: radio('HE', '四十一人，全到了。阿岑，听见了吗？对岸也有人在吹哨。'),
     stageDefs: [
-      {
-        type: 'hack',
-        label: '摧毁核心服务器 1/3',
-        dist: [80, 140],
-        district: 'DOWNTOWN',
-        minSize: 12,
-        hackDuration: 3.4,
-        ambientSquad: ['swat', 'heavy'],
-        squadTag: 'ch6-s1',
-        alarm: 35,
+      { type: 'hack', label: '接通应急电源', dist: [80,140], district: 'DOWNTOWN', minSize: 12, hackDuration: 3.4, ambientSquad: ['swat','heavy'], squadTag: 'ch6-s1', alarm: 35,
+        onCompleteDialogue: radio('CEN', '第一声。电压在掉，把旧录音停了。'),
       },
-      {
-        type: 'hack',
-        label: '摧毁核心服务器 2/3',
-        dist: [85, 145],
-        district: 'DOWNTOWN',
-        minSize: 12,
-        hackDuration: 3.4,
-        ambientSquad: ['swat', 'pursuit'],
-        squadTag: 'ch6-s2',
-        onStartDialogue: [
-          { speaker: 'CPF', callsign: 'SHARD-SEC // 紧急警报', text: '警告！核心监控阵列正在级联崩溃！所有伊卡洛斯与重装单位立即集结！', duration: 4.2 },
-        ],
+      { type: 'hack', label: '切断过期的疏散录音', dist: [85,145], district: 'DOWNTOWN', minSize: 12, hackDuration: 3.4, ambientSquad: ['swat','pursuit'], squadTag: 'ch6-s2',
+        onCompleteDialogue: radio('LIN', '我听见街上安静下来了。守住阵列，再给我十秒。'),
       },
-      {
-        type: 'clear',
-        label: '突破核心天台终极围剿',
-        dist: [85, 145],
-        district: 'DOWNTOWN',
-        minSize: 14,
-        squad: ['swat', 'heavy', 'pursuit', 'pursuit'],
-        squadTag: 'ch6-final',
-        alertImmediate: true,
-        alarm: 45,
-        onStartDialogue: [
-          { speaker: 'FAITH', callsign: '费丝 // RUNNER-01', text: '特警、重装、追捕警全上来了……那就一鼓作气全放倒！', duration: 3.8 },
-        ],
+      { type: 'clear', label: '守住发射阵列', dist: [85,145], district: 'DOWNTOWN', minSize: 14, squad: ['swat','heavy','pursuit','pursuit'], squadTag: 'ch6-final', alertImmediate: true, alarm: 45,
+        onCompleteDialogue: radio('CEN', '第二声。小禾，轮到你报水位了。'),
       },
-      {
-        type: 'hack',
-        label: '摧毁核心服务器 3/3',
-        sameRoof: true,
-        hackDuration: 3.6,
-        onCompleteDialogue: [
-          { speaker: 'MERC', callsign: '墨克 // 微弱频道', text: '三组核心全部炸毁！停机坪就在前方——冲上去救凯特！', duration: 4.0 },
-        ],
+      { type: 'hack', label: '上传实时潮位和撤离线', sameRoof: true, hackDuration: 3.6,
+        onCompleteDialogue: radio('HE', '这里是旧港。水位三米一，沿亮灯的屋顶走。阿岑，还差最后一声。'),
       },
-      {
-        type: 'reach',
-        label: '抵达天台停机坪 · 救出凯特',
-        dist: [80, 155],
-        preferHelipad: true,
-        district: 'DOWNTOWN',
-        minSize: 12,
-        alarm: 30,
+      { type: 'reach', label: '到高处发出第三声短哨', dist: [80,155], preferHelipad: true, district: 'DOWNTOWN', minSize: 12, alarm: 30,
       },
     ],
   },
@@ -541,11 +269,11 @@ export class MissionSystem {
   buildCourierDrone() {
     const g = new THREE.Group();
     const hull = new THREE.Mesh(
-      new THREE.OctahedronGeometry(0.52, 0),
+      new THREE.CylinderGeometry(0.28, 0.38, 0.32, 8),
       new THREE.MeshStandardMaterial({ color: 0x1a222b, roughness: 0.3, metalness: 0.7 }),
     );
     const halo = new THREE.Mesh(
-      new THREE.TorusGeometry(0.82, 0.05, 8, 24),
+      new THREE.TorusGeometry(1.04, 0.024, 6, 40, Math.PI * 1.65),
       new THREE.MeshBasicMaterial({ color: 0xff3b47, transparent: true, opacity: 0.9, blending: THREE.AdditiveBlending, depthWrite: false }),
     );
     halo.rotation.x = Math.PI / 2;
@@ -555,10 +283,31 @@ export class MissionSystem {
     );
     core.position.set(0, -0.32, 0);
     g.add(hull, halo, core);
+    const shell = new THREE.MeshStandardMaterial({color: 0xe8f2fa, roughness: 0.36});
+    const duct = new THREE.TorusGeometry(0.245, 0.033, 6, 20);
+    const boom = new THREE.BoxGeometry(0.71, 0.08, 0.09);
+    const blade = new THREE.BoxGeometry(0.43, 0.018, 0.044);
+    const rotors = [];
+    for (const x of [-1, 1]) for (const z of [-1, 1]) {
+      const arm = new THREE.Mesh(boom, shell);
+      arm.position.set(x * 0.26, 0, z * 0.26);
+      arm.rotation.y = -x * z * Math.PI / 4;
+      const guard = new THREE.Mesh(duct, shell);
+      guard.rotation.x = Math.PI / 2;
+      guard.position.set(x * 0.51, 0.07, z * 0.51);
+      const rotor = new THREE.Mesh(blade, hull.material);
+      rotor.position.copy(guard.position);
+      rotor.userData.direction = x * z;
+      rotors.push(rotor);
+      g.add(arm, guard, rotor);
+    }
+    const payload = new THREE.Mesh(new THREE.BoxGeometry(0.44, 0.22, 0.44), shell);
+    payload.position.y = -0.25;
+    g.add(payload);
     g.visible = false;
     g.layers.set(1);
     this.scene.add(g);
-    return { group: g, halo };
+    return { group: g, halo, rotors };
   }
 
   /* ------------------------------------------------------------- 安全屋顶选址 */
@@ -576,11 +325,12 @@ export class MissionSystem {
       if (this.world.pointInsideProp && this.world.pointInsideProp(x, b.top + 1.3, z, 1.0)) continue;
       if (this.world.findLanding) {
         const spot = this.world.findLanding(x, b.top, z, 3, 2.5);
-        if (spot) return { x: spot[0], y: spot[1], z: spot[2], roof: b };
+        if (!spot || spot[0] < b.x0 || spot[0] > b.x1 || spot[2] < b.z0 || spot[2] > b.z1) continue;
+        return { x: spot[0], y: spot[1], z: spot[2], roof: b };
       }
       return { x, y: b.top + 0.06, z, roof: b };
     }
-    return { x: b.cx, y: b.top + 0.06, z: b.cz, roof: b };
+    return null;
   }
 
   pickRoof(minDist, maxDist, rnd) {
@@ -622,8 +372,10 @@ export class MissionSystem {
         }
         cands.push(b);
       }
-      if (cands.length) {
-        const b = cands[Math.floor((rnd ? rnd() : Math.random()) * cands.length)];
+      const linked = cands.filter(b => b.connected);
+      const pool = linked.length ? linked : cands;
+      while (pool.length) {
+        const [b] = pool.splice(Math.floor((rnd ? rnd() : Math.random()) * pool.length), 1);
         const spot = this._safeSpotOnRoof(b, rnd);
         if (spot) {
           if (usedRoofs) usedRoofs.add(b);
@@ -700,6 +452,7 @@ export class MissionSystem {
     let ax = P ? P.pos.x : (this.world?.spawnPoint?.x || 1.5);
     let ay = P ? P.pos.y : (this.world?.spawnPoint?.y || 18);
     let az = P ? P.pos.z : (this.world?.spawnPoint?.z || 0);
+    const rnd = mulberry32(7919 * (idx + 1) + 31 * Math.round(ax) + Math.round(az));
     const usedRoofs = new Set();
     let prevSpot = null;
     const stages = [];
@@ -714,13 +467,13 @@ export class MissionSystem {
       } else {
         const dr = sd.dist || [70, 130];
         spot = this.pickRoofFrom(ax, az, ay, dr[0], dr[1], {
-          district: sd.district,
+          rnd, district: sd.district,
           minSize: sd.minSize || 11,
           usedRoofs,
         });
       }
       if (!spot) {
-        spot = prevSpot || { x: ax + 45, y: Math.max(12, ay), z: az + 20, roof: null };
+        spot = this.pickRoofFrom(ax, az, ay, 0, 1200, { rnd, minSize: 8 }) || prevSpot || { x: 1.5, y: 18, z: 0, roof: null };
       }
 
       prevSpot = spot;
@@ -787,8 +540,14 @@ export class MissionSystem {
     const used = new Set();
     const rnd = opts.rnd || null;
 
-    const a = this.pickRoofFrom(ox, oz, oy, 38, 110, { minSize: 11, usedRoofs: used, rnd }) || { x: ox + 40, y: 16, z: oz, roof: null };
-    const b = this.pickRoofFrom(a.x, a.z, a.y, dist[0], dist[1], { minSize: 11, usedRoofs: used, rnd }) || { x: a.x + 80, y: 16, z: a.z, roof: null };
+    const nextRoof = (x, z, y, min, max) => {
+      const options = { minSize: 11, usedRoofs: used, rnd };
+      return this.pickRoofFrom(x, z, y, min, max, options)
+        || this.pickRoofFrom(x, z, y, 0, 1200, options)
+        || { x: 1.5, y: 18, z: 0, roof: null };
+    };
+    const a = nextRoof(ox, oz, oy, 38, 110);
+    const b = nextRoof(a.x, a.z, a.y, dist[0], dist[1]);
     const stages = [];
 
     if (normKind === 'delivery') {
@@ -821,7 +580,7 @@ export class MissionSystem {
       const n = opts.points || 3;
       let px = ox, py = oy, pz = oz;
       for (let i = 0; i < n; i++) {
-        const cand = this.pickRoofFrom(px, pz, py, dist[0] * 0.55, dist[1] * 0.9, { minSize: 10, usedRoofs: used, rnd });
+        const cand = nextRoof(px, pz, py, dist[0] * 0.55, dist[1] * 0.9);
         if (cand) {
           px = cand.x; py = cand.y; pz = cand.z;
           stages.push({ type: 'reach', x: cand.x, y: cand.y + 1.55, z: cand.z, roof: cand.roof, label: '信号点 ' + (i + 1) });
@@ -931,9 +690,7 @@ export class MissionSystem {
 
   startStoryChapter(idx) {
     const targetIdx = clamp(idx !== undefined ? idx : this.getNextStoryIndex(), 0, STORY.length - 1);
-    const m = this.buildStoryMission(targetIdx);
-    this.story = m;
-    return this.accept(m);
+    return this.accept({ story: true, storyIndex: targetIdx });
   }
 
   getStageProgress() {
@@ -991,7 +748,8 @@ export class MissionSystem {
         const specs = this._buildSquadSpecs(st.roof, st.x, st.z, squadList, st.squadTag, st.alertImmediate);
         const spawned = combat.spawnMissionSquad(specs);
         st.squadSpawned = true;
-        st.totalEnemies = spawned.length || squadList.length;
+        st.totalEnemies = spawned.length;
+        if (!spawned.length && st.type === 'clear') st.type = 'reach';
         this._activeSquadTags.add(st.squadTag);
       } else if (st.type === 'clear') {
         /* 容错降级：若无小队 API，自动转为抵达点避免卡死 */
@@ -1016,14 +774,7 @@ export class MissionSystem {
     if (this.active) this.abandon(true);
 
     /* 若玩家从任务板接取的是缓存剧情，重新围绕当前位置生成安全屋顶链 */
-    if (mission.story && (!mission.stages || !mission.stages.length || mission.state === 'done')) {
-      mission = this.buildStoryMission(mission.storyIndex || 0);
-    } else if (mission.story) {
-      for (const st of mission.stages) {
-        st.squadSpawned = false;
-        st.hackProgress = 0;
-      }
-    }
+    if (mission.story) mission = this.buildStoryMission(mission.storyIndex || 0);
 
     mission.state = 'active';
     mission.stage = 0;
@@ -1108,7 +859,9 @@ export class MissionSystem {
         st.y + 3.2 + Math.sin(this.time * 2.8) * 0.45,
         st.z + Math.cos(this.time * 1.4) * 2.4,
       );
-      this.courierDrone.group.rotation.y = this.time * 1.6;
+      this.courierDrone.group.rotation.y = Math.atan2(3.36 * Math.cos(this.time * 1.4), -2.8 * Math.sin(this.time * 1.4));
+      this.courierDrone.group.rotation.z = 0.12 * Math.sin(this.time * 1.4);
+      for (const rotor of this.courierDrone.rotors) rotor.rotation.y = this.time * 41 * rotor.userData.direction;
       this.courierDrone.halo.rotation.z = this.time * 3.5;
     } else {
       this.courierDrone.group.visible = false;
@@ -1167,7 +920,9 @@ export class MissionSystem {
       if (st.onCompleteDialogue) this._emitDialogue(st.onCompleteDialogue);
       this.burst(st.x, st.y, st.z, st.type === 'hack' ? 0x00d8ff : 0xffd75e);
       m.stage++;
-      audio.gate(m.stage);
+      if (m.id === 'story-6' && [1, 3, 5].includes(m.stage)) {
+        audio.tone({ f0: 1150, f1: 1390, type: 'sine', dur: 0.32, gain: 0.075 });
+      } else audio.gate(m.stage);
       if (m.stage >= m.stages.length) { this.complete(); return; }
       this._activateStage(m, m.stage);
       const nx = m.stages[m.stage];
@@ -1258,7 +1013,7 @@ export class MissionSystem {
         enName: m.enName,
         subtitle: (m.storyIndex + 1) < STORY.length
           ? '下一章已解锁：' + STORY[m.storyIndex + 1].name
-          : '六章主线战役全部通关！城市的天台属于你。',
+          : '旧港 41 人全部撤离。对岸传来了回应。',
         credits,
         xp,
         bonus,

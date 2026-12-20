@@ -12,9 +12,9 @@
 const STYLE_ID = 'me-story-ui-style';
 
 const SPEAKERS = {
-  MERC:     { tag: 'MERC',     label: '墨克',     glyph: '◈', color: '#00d4ff', freq: 'CH-09 // ENCRYPTED' },
-  FAITH:    { tag: 'FAITH',    label: '费丝',     glyph: '▲', color: '#ff2a3c', freq: 'RUNNER-01 // LIVE' },
-  KATE:     { tag: 'KATE',     label: '凯特',     glyph: '✦', color: '#8ad4ff', freq: 'EMG-LINE // PRIORITY' },
+  LIN:     { tag: 'LIN',     label: '林台',     glyph: '◈', color: '#00d4ff', freq: 'CH-09 // ENCRYPTED' },
+  CEN:    { tag: 'CEN',    label: '阿岑',     glyph: '▲', color: '#ff2a3c', freq: 'RUNNER-01 // LIVE' },
+  HE:     { tag: 'HE',     label: '小禾',     glyph: '✦', color: '#8ad4ff', freq: 'EMG-LINE // PRIORITY' },
   CELESTE:  { tag: 'CELESTE',  label: '赛莱斯特', glyph: '◆', color: '#ffb84d', freq: 'RUNNER-04 // RELAY' },
   CPF:      { tag: 'CPF',      label: 'CPF',      glyph: '⚠', color: '#ff3b47', freq: 'CPF-TAC // INTERCEPTED' },
   JACKNIFE: { tag: 'JACKNIFE', label: '杰克奈夫', glyph: '❖', color: '#a6b8cc', freq: 'ANON // PROXY' },
@@ -277,7 +277,7 @@ export class StoryUI {
         <div class="me-comms-top">
           <div class="me-comms-id">
             <span class="me-comms-emblem">◈</span>
-            <span class="me-comms-call">MERC</span>
+            <span class="me-comms-call">LIN</span>
           </div>
           <div class="me-comms-right">
             <span class="me-comms-freq">CH-09 // ENCRYPTED</span>
@@ -338,7 +338,7 @@ export class StoryUI {
     for (const item of arr) {
       if (!item || !item.text) continue;
       this._dialogueQueue.push({
-        speaker: item.speaker || 'MERC',
+        speaker: item.speaker || 'LIN',
         callsign: item.callsign || null,
         text: item.text,
         duration: item.duration || Math.max(3.2, Math.min(6.2, 2.0 + item.text.length * 0.085)),
@@ -367,7 +367,7 @@ export class StoryUI {
     this._lineT = 0;
     this._lineDur = line.duration;
 
-    const spk = SPEAKERS[line.speaker] || SPEAKERS.MERC;
+    const spk = SPEAKERS[line.speaker] || SPEAKERS.LIN;
     this.el.comms.style.setProperty('--spk-col', spk.color);
     this.el.commsEmblem.textContent = spk.glyph;
     this.el.commsCall.textContent = line.callsign || `${spk.label} // ${spk.tag}`;
@@ -600,7 +600,7 @@ export class StoryUI {
       const card = container.querySelector('.card');
       if (card) {
         host = card;
-        insertBeforeEl = card.querySelector('.menu-grid');
+        insertBeforeEl = card.querySelector('.tools');
       }
     }
 
@@ -653,7 +653,7 @@ export class StoryUI {
 
     this._menuCardEl.innerHTML = `
       <div class="me-sc-top">
-        <span class="me-sc-badge">STORY CAMPAIGN // 镜之边缘 2008 主线战役</span>
+        <span class="me-sc-badge">STORY CAMPAIGN // 潮汐警报 · 六章行动</span>
         <span class="me-sc-pips">${pipsHtml}<span>${allDone ? `${chapters.length}/${chapters.length} 已通关` : `第 ${nextIdx + 1}/${chapters.length} 章`}</span></span>
       </div>
       <div class="me-sc-body">

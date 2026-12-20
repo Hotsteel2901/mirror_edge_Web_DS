@@ -465,6 +465,9 @@ export class UltraSystem {
   }
 
   _bindNetEvents() {
+    for (const event of ['join', 'leave', 'leaveAll']) {
+      net.on(event, () => { if (this.socialOpen) this.renderSocial(true); });
+    }
     net.on('event', (e) => {
       if (e.k === 'emote') {
         const code = (e.d && e.d.e) || '👋';
@@ -477,12 +480,18 @@ export class UltraSystem {
         this.api.pushFeed(`📍 ${e.name} 标记了集结信标`, '#5ad7ff');
         audio.pingMarker();
       } else if (e.k === 'race_invite' && e.d) {
-        this.pendingRace = { rIdx: e.d.r | 0, name: e.d.rn || '路线竞速', from: e.name };
+        const route = Number.isInteger(e.d.r) && this.api.getRoutes()[e.d.r];
+        if (!route) return;
+        this.pendingRace = { rIdx: e.d.r, name: route.name, from: e.name };
         if (this.dom.raceBanner && this.dom.raceBannerText) {
           this.dom.raceBannerText.textContent = `🏁 ${e.name} 发起联机竞速：${this.pendingRace.name}`;
           this.dom.raceBanner.classList.add('show');
           audio.trialStart();
-          setTimeout(() => { if (this.dom.raceBanner) this.dom.raceBanner.classList.remove('show'); }, 12000);
+          clearTimeout(this.raceExpiry);
+          this.raceExpiry = setTimeout(() => {
+            this.pendingRace = null;
+            this.dom.raceBanner.classList.remove('show');
+          }, 12000);
         }
       } else if (e.k === 'kudos' && e.d && e.d.to === net.id) {
         profile.kudos = (profile.kudos || 0) + 1;
@@ -712,11 +721,11 @@ export class UltraSystem {
     this.api.onModalChange();
   }
 
-  renderSocial() {
+  renderSocial(keepDraft = false) {
     const d = this.dom;
     if (d.socialKudos) d.socialKudos.textContent = String(profile.kudos || 0);
-    if (d.socialTitleInput) d.socialTitleInput.value = profile.customTitle || '';
-    if (d.socialBioInput) d.socialBioInput.value = profile.bio || '';
+    if (!keepDraft && d.socialTitleInput) d.socialTitleInput.value = profile.customTitle || '';
+    if (!keepDraft && d.socialBioInput) d.socialBioInput.value = profile.bio || '';
     if (d.socialRooms) {
       d.socialRooms.querySelectorAll('.room-pill').forEach((b) => {
         b.classList.toggle('active', b.dataset.room === (net.room || settings.room));
@@ -744,8 +753,10 @@ export class UltraSystem {
       b.addEventListener('click', () => {
         const p = net.players.get(b.dataset.tp);
         if (!p || p.pos[1] < -100) { this.api.showToast('对方当前不在城市中', 1600); return; }
+        const landing = this.api.getWorld()?.findLanding(p.pos[0] + 1.5, p.pos[1], p.pos[2] + 1.5, 6, 4);
+        if (!landing) { this.api.showToast('附近没有安全落点，等对方落地后再试', 1800); return; }
         this.toggleSocial(false);
-        this.api.teleport(p.pos[0] + 1.5, p.pos[1] + 0.5, p.pos[2] + 1.5, p.yaw);
+        this.api.teleport(...landing, p.yaw);
         audio.whoosh();
         this.api.showToast(`⚡ 已传送至 ${p.name} 身边`, 1800);
       });
@@ -998,6 +1009,27 @@ export class UltraSystem {
       if (d > r - 6) return { x: cx + (px / d) * (r - 6), y: cy + (py / d) * (r - 6), edge: true };
       return { x: cx + px, y: cy + py, edge: false };
     };
+
+    // Nearby pickups only. Reserve the outer rim for objectives and players.
+    const world = this.api.getWorld();
+    world?.nearbyCoins(P.pos, range, coin => {
+      if (coin.taken || Math.abs(coin.y - P.pos.y) > 10) return;
+      const p = toRadar(coin.x, coin.z);
+      if (p.edge) return;
+      ctx.fillStyle = coin.value >= 5 ? '#fff2ae' : '#ffca56aa';
+      ctx.fillRect(p.x - 1, p.y - 1, 2, 2);
+    });
+    ctx.strokeStyle = '#ff5268aa';
+    ctx.lineWidth = 1.5;
+    ctx.beginPath();
+    for (const {from, to} of world?.zips || []) {
+      if (Math.abs(from.x - P.pos.x) > range || Math.abs(from.z - P.pos.z) > range) continue;
+      const a = toRadar(from.x, from.z), b = toRadar(to.x, to.z);
+      if (a.edge || b.edge) continue;
+      ctx.moveTo(a.x, a.y);
+      ctx.lineTo(b.x, b.y);
+    }
+    ctx.stroke();
 
     /* 守卫红点 */
     const combat = this.api.getCombat();

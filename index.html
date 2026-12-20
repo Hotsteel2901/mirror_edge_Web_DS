@@ -594,6 +594,7 @@ setTimeout(function () {
   if (t) t.innerHTML = '加载超时。请确认 vendor/ 目录完整，并通过本地 HTTP 服务打开页面（不要直接双击 index.html）。';
 }, 15000);
 </script>
+<link rel="stylesheet" href="./src/interface.css">
 </head>
 <body>
 <canvas id="game"></canvas>
@@ -718,12 +719,24 @@ setTimeout(function () {
 
 <div id="menu" class="overlay">
   <div class="card">
-    <div class="tag">ULTRA EDITION · 6章主线剧情 · 4类敌军缴械 · 真实镜头调度 · 8首母带进阶音乐</div>
-    <h1>MIRROR<span class="edge">'S EDGE</span></h1>
-    <div class="subtitle">镜 之 边 缘 · 开 放 世 界 跑 酷</div>
-    <div class="divider"></div>
+    <header class="city-header">
+      <div class="tag">WHITE CITY / 06</div>
+      <h1>MIRROR<span class="edge">'S EDGE</span></h1>
+      <div class="subtitle">潮汐警报 · 屋顶跑酷</div>
+    </header>
+    <div class="launch">
+      <button id="btn-start" class="btn">进入城市 ↗</button>
+      <button type="button" id="btn-start-power" class="btn ghost small">城市复电</button>
+      <button type="button" id="btn-open-settings-menu" class="btn ghost small">高级设置</button>
+    </div>
+    <nav class="tools" aria-label="城市菜单">
+      <button aria-controls="move-panel" aria-expanded="false">操作</button>
+      <button aria-controls="room-panel" aria-expanded="false">联机</button>
+      <button aria-controls="sound-panel" aria-expanded="false">音乐</button>
+      <button aria-controls="setup-panel" aria-expanded="false">设置</button>
+    </nav>
     <div class="menu-grid">
-      <div>
+      <div id="move-panel" hidden>
         <div class="section-title">跑酷操作 · MOVE</div>
         <div class="keys desktop-keys">
           <div><kbd>WASD</kbd><b>移动</b> · <kbd>鼠标</kbd><b>视角</b></div>
@@ -753,17 +766,20 @@ setTimeout(function () {
           <div><kbd>顶部栏</kbd><b>任务 / 技能 / 计时 / 暂停</b></div>
         </div>
       </div>
-      <div>
+      <div id="room-panel" hidden>
         <div class="section-title">联机 · RUN TOGETHER</div>
         <div class="settings-row"><label>跑者代号</label><input id="nick" type="text" maxlength="12" placeholder="RUNNER"></div>
         <div class="settings-row"><label>房间</label><input id="room" type="text" maxlength="24" value="white-city"></div>
         <div class="settings-row"><label>状态</label><span id="net-state" style="color:#7dffb0">离线</span></div>
         <button id="btn-net" class="btn ghost small" style="width:100%">加入联机</button>
         <div style="font-size:11px;color:#66748a;margin-top:6px;line-height:1.55">公共 MQTT 中继无服务器联机；无法联网时自动回退本机多标签同屏。</div>
+      </div>
+      <div id="sound-panel" hidden>
+        <div id="adv-music-menu-anchor"></div>
         <div class="section-title">BGM · 动态分层配乐</div>
         <div id="track-list" style="max-height:92px;overflow:auto"></div>
       </div>
-      <div>
+      <div id="setup-panel" hidden>
         <div class="section-title">设置 · SETTINGS</div>
         <div class="settings-row"><label>灵敏度</label><input id="set-sens" type="range" min="0.3" max="2.2" step="0.1" value="1"></div>
         <div class="settings-row"><label>视野</label><input id="set-fov" type="range" min="66" max="98" step="1" value="80"></div>
@@ -793,11 +809,6 @@ setTimeout(function () {
         <div class="settings-row"><label>SFX 音量</label><input id="set-volume" type="range" min="0" max="1" step="0.05" value="0.8"></div>
         <div class="settings-row"><label>BGM 音量</label><input id="set-music-volume" type="range" min="0" max="1" step="0.05" value="0.42"></div>
       </div>
-    </div>
-    <div style="text-align:center;margin-top:8px;display:flex;flex-wrap:wrap;justify-content:center;gap:10px;align-items:center">
-      <button id="btn-start" class="btn" style="margin-top:0">点击开始</button>
-      <button type="button" id="btn-open-settings-menu" class="btn ghost small">⚙ 高级设置中心</button>
-      <button type="button" id="btn-start-power" class="btn ghost small">城市复电</button>
     </div>
     <div style="text-align:center">
       <div id="menu-best" style="margin-top:5px;font-size:11.5px;color:#66748a;letter-spacing:1px">红色 = 跑者视觉 · 支持触屏与键鼠 · 追捕中可近战缴械触发反应时间</div>

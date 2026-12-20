@@ -19,7 +19,8 @@ import { applyWorldUV, makeBumpTexture } from './matfx.js';
    ========================================================================= */
 
 const PITCH = 46;
-const N = 15;
+const N = 17;
+const ORIGINAL_CENTER = 7;
 const HALF = (N - 1) * PITCH / 2;
 const BAY_Z = 258;
 const HIGHWAY_Z = -161;
@@ -858,11 +859,11 @@ export async function buildWorld(scene, progress = () => {}) {
   }
   world.pointInsideProp = pointInsideProp;
 
-  let ignorePathCheck = false;
+
   /* 遮挡检测：直线路径是否被实体阻挡（滑索 / 弹簧板弹道用）
      两端各屏蔽 18m —— 起点/终点所在楼体本身不算遮挡，只检查街道中段 */
   function pathBlocked(a, b, steps = 24, ignoreNames = null) {
-    if (ignorePathCheck) return false;
+
     const p = new THREE.Vector3();
     const total = a.distanceTo(b);
     const skip = Math.min(0.42, 18 / Math.max(total, 1));
@@ -1138,7 +1139,7 @@ export async function buildWorld(scene, progress = () => {}) {
     const side = facadeMat(style, Math.floor(hash2(Math.round(x0), Math.round(z0)) * 2), accent);
     const mesh = addBoxMesh(x0, x1, 0, top, z0, z1, [side, side, roofMat, roofMat, side, side], {
       ...opts,
-      extra: { mantle: true, building: true, surface: 'concrete', ...(opts.extra || {}) },
+      extra: { name: opts.name, mantle: true, building: true, surface: 'concrete', ...(opts.extra || {}) },
     });
     mesh.name = opts.name || 'building';
     /* 白色女儿墙（原版屋顶边缘，高 0.85m 必须翻越） */
@@ -1452,6 +1453,22 @@ export async function buildWorld(scene, progress = () => {}) {
     return cd;
   }
 
+  // HUD, touch controls and physics must agree on which handle is in reach.
+  const handles = new SpatialHash(12);
+  world.zipHandle = ({ pos, grounded, moveState }) => {
+    if (moveState !== 'normal') return null;
+    const bucket = handles.cell(Math.floor(pos.x / handles.size), Math.floor(pos.z / handles.size));
+    if (!bucket) return null;
+    let best = null, distance = grounded ? 2.7 ** 2 : 1.5 ** 2;
+    for (const handle of bucket) {
+      const point = handle.zd[handle.end];
+      const dy = point.y - pos.y;
+      if (grounded ? dy >= 3.6 || dy <= -1.4 : Math.abs(dy - 1.3) >= 1.4) continue;
+      const d = (point.x - pos.x) ** 2 + (point.z - pos.z) ** 2;
+      if (d < distance) { best = handle; distance = d; }
+    }
+    return best;
+  };
   function addZipEntry(from, to, releaseT = 0.94) {
     const zd = { from: new THREE.Vector3(...from), to: new THREE.Vector3(...to), releaseT };
     if (world.zips.some((zip) => zip.from.distanceToSquared(zd.from) < 1 && zip.to.distanceToSquared(zd.to) < 1)) return null;
@@ -1462,10 +1479,13 @@ export async function buildWorld(scene, progress = () => {}) {
     const hiDrop = zd.from.y - hiBase, loDrop = zd.to.y - loBase;
     if (hiDrop < -0.35 || hiDrop > 7 || loDrop < -0.35 || loDrop > 7) return null;
     world.zips.push(zd);
-    const zipMid = zd.from.clone().lerp(zd.to, 0.5);
-    zipMid.y -= 1.4;
-    const curve = new THREE.QuadraticBezierCurve3(zd.from, zipMid, zd.to);
-    batcher.add(new THREE.TubeGeometry(curve, 20, 0.045, 6), darkTrimMat, new THREE.Matrix4());
+    for (const end of ['from', 'to']) {
+      const {x, z} = zd[end];
+      handles.insert({zd, end, min: {x: x - 2.7, z: z - 2.7}, max: {x: x + 2.7, z: z + 2.7}});
+    }
+    // Match the straight travel path used by the player controller.
+    const curve = new THREE.LineCurve3(zd.from, zd.to);
+    batcher.add(new THREE.TubeGeometry(curve, 1, 0.045, 6), darkTrimMat, new THREE.Matrix4());
     /* 高端锚杆：底座落在实际屋顶上 */
     const hiH = clamp(zd.from.y + 0.45 - hiBase, 0.8, 6);
     batcher.cyl(0.09, 0.13, hiH, 8, zd.from.x, hiBase + hiH / 2, zd.from.z, darkTrimMat);
@@ -1478,6 +1498,13 @@ export async function buildWorld(scene, progress = () => {}) {
     const loH = clamp(zd.to.y + 0.5 - loBase, 1.2, 8);
     batcher.cyl(0.12, 0.18, loH, 8, zd.to.x, loBase + loH / 2, zd.to.z, darkTrimMat);
     batcher.box(0.6, 0.16, 0.6, zd.to.x, loBase + 0.08, zd.to.z, concreteMat);
+    for (const [end, base] of [[zd.from, hiBase], [zd.to, loBase]]) {
+      batcher.cyl(0.22, 0.24, 0.13, 10, end.x, base + 0.22, end.z, darkTrimMat);
+      batcher.cyl(0.16, 0.16, 0.12, 10, end.x, end.y - 0.28, end.z, runnerMatBright);
+      for (const side of [-1, 1]) {
+        batcher.strut(end.x + side * 0.29, base + 0.1, end.z, end.x, base + 0.55, end.z, 0.06, darkTrimMat);
+      }
+    }
     const handle2Mat = runnerMatBright.clone();
     const handle2 = new THREE.Mesh(new THREE.SphereGeometry(0.15, 12, 10), handle2Mat);
     handle2.position.copy(zd.to);
@@ -1578,10 +1605,11 @@ export async function buildWorld(scene, progress = () => {}) {
     const cellBase = new Map();
     const cellInfo = new Map();
     const ck = (i, j) => `${i},${j}`;
-    for (let j = 0; j < N; j++) {
-      for (let i = 0; i < N; i++) {
-        const cx = -HALF + i * PITCH;
-        const cz = -HALF + j * PITCH;
+    for (let j = -1; j < N - 1; j++) {
+      for (let i = -1; i < N - 1; i++) {
+        // Keep the original block coordinates and coin IDs in the central city.
+        const cx = (i - ORIGINAL_CENTER) * PITCH;
+        const cz = (j - ORIGINAL_CENTER) * PITCH;
         const bw = 27 + hash2(i * 3 + 11, j * 5 + 7) * 11;
         const bd = 27 + hash2(i * 7 + 3, j * 11 + 5) * 11;
         if (corridorOverlap(cx, cz, bw / 2, bd / 2)) continue;
@@ -1593,7 +1621,12 @@ export async function buildWorld(scene, progress = () => {}) {
         let base = districtHeight(district, cx, cz);
         if (nearCorridor) base = clamp(courseHeightAtX(clamp(cx, -6, 170)) + (hash2(i + 31, j + 53) - 0.5) * 3, 8, 42);
         cellBase.set(ck(i, j), base);
-        cellInfo.set(ck(i, j), { cx, cz, bw, bd, district, nearCorridor });
+        // Offset smaller footprints inside the same street setback.
+        const shift = (size, seed) => (hash2(i + seed, j - seed) - 0.5) * (38 - size);
+        const sx = nearCorridor ? cx : cx + shift(bw, 503);
+        const sz = nearCorridor ? cz : cz + shift(bd, 607);
+        if (reservedOverlap(sx, sz, bw / 2, bd / 2) || corridorOverlap(sx, sz, bw / 2, bd / 2)) continue;
+        cellInfo.set(ck(i, j), { cx: sx, cz: sz, bw, bd, district, nearCorridor });
       }
     }
     /* 高差约束：相邻街区高差不超过 12m（弹簧板上限），迭代松弛 */
@@ -1619,8 +1652,8 @@ export async function buildWorld(scene, progress = () => {}) {
       if (!changed) break;
     }
     /* ---- 阶段 B：逐街区生成建筑 ---- */
-    for (let j = 0; j < N; j++) {
-      for (let i = 0; i < N; i++) {
+    for (let j = -1; j < N - 1; j++) {
+      for (let i = -1; i < N - 1; i++) {
         const info = cellInfo.get(ck(i, j));
         if (!info) continue;
         const { cx, cz, bw, bd, district, nearCorridor } = info;
@@ -1682,6 +1715,7 @@ export async function buildWorld(scene, progress = () => {}) {
         }
         for (const s of subs) {
           s.h = clamp(Math.round(s.h * 2) / 2, 6, 96);
+          s.coinKey = Math.round(s.x0 - cx + (i - ORIGINAL_CENTER) * PITCH) + '-' + Math.round(s.z0 - cz + (j - ORIGINAL_CENTER) * PITCH);
           s.style = s.tower && district.glass > 0.2 ? 'glass' : style;
           s.variant = variant;
           s.accent = accent;
@@ -2700,12 +2734,18 @@ export async function buildWorld(scene, progress = () => {}) {
   function addBridge(a, b) {
     const top = Math.max(a.main.h, b.main.h);
     const alongX = a.j === b.j;
+    if (alongX ? a.i > b.i : a.j > b.j) [a, b] = [b, a];
+    const axis = alongX ? 'z' : 'x';
+    const lo = Math.max(a.main[axis + '0'], b.main[axis + '0']);
+    const hi = Math.min(a.main[axis + '1'], b.main[axis + '1']);
+    if (hi - lo < 2.4) return false;
+    const center = (lo + hi) / 2;
     if (alongX) {
       /* 只跨两楼之间的街道（楼缘到楼缘），不再横跨整个屋顶 */
       const x0 = Math.min(a.main.x1, b.main.x0) - 0.6;
       const x1 = Math.max(a.main.x1, b.main.x0) + 0.6;
       if (x1 - x0 > 40) return false;
-      const z = (a.cz + b.cz) / 2;
+      const z = center;
       if (pathBlocked(new THREE.Vector3(a.cx, top + 1, z), new THREE.Vector3(b.cx, top + 1, z), 10)) return false;
       batcher.box(x1 - x0, 0.24, 1.8, (x0 + x1) / 2, top - 0.06, z, whiteMat);
       batcher.plane(x1 - x0, 1.8, (x0 + x1) / 2, top + 0.065, z, roofMat);
@@ -2720,7 +2760,7 @@ export async function buildWorld(scene, progress = () => {}) {
       const z0 = Math.min(a.main.z1, b.main.z0) - 0.6;
       const z1 = Math.max(a.main.z1, b.main.z0) + 0.6;
       if (z1 - z0 > 40) return false;
-      const x = (a.cx + b.cx) / 2;
+      const x = center;
       if (pathBlocked(new THREE.Vector3(x, top + 1, a.cz), new THREE.Vector3(x, top + 1, b.cz), 10)) return false;
       batcher.box(1.8, 0.24, z1 - z0, x, top - 0.06, (z0 + z1) / 2, whiteMat);
       batcher.plane(1.8, z1 - z0, x, top + 0.065, (z0 + z1) / 2, roofMat);
@@ -2759,7 +2799,7 @@ export async function buildWorld(scene, progress = () => {}) {
     return null;
   }
 
-  function addCrossZip(a, b) {
+  function addCrossZip(a, b, rescue = false) {
     const hCell = a.main.h >= b.main.h ? a : b;
     const lCell = hCell === a ? b : a;
     const hb = hCell.main, lb = lCell.main;
@@ -2770,10 +2810,10 @@ export async function buildWorld(scene, progress = () => {}) {
     const ha = roofAnchor(hb, dx, dz, hb.h);
     const la = roofAnchor(lb, -dx, -dz, lb.h);
     if (!ha || !la) return false;
-    const from = new THREE.Vector3(ha.x, ha.ground + 1.1, ha.z);
+    const from = new THREE.Vector3(ha.x, ha.ground + (rescue ? 2.8 : 1.1), ha.z);
     const to = new THREE.Vector3(la.x, la.ground + 2.0, la.z);
     const drop = from.y - to.y;
-    if (drop < 2.5 || drop > 95) return false;
+    if (drop < (rescue ? 0.5 : 2.5) || drop > 95) return false;
     const ignores = new Set([`b-${hCell.i}-${hCell.j}`, `b-${lCell.i}-${lCell.j}`]);
     if (pathBlocked(from, to, 24, ignores)) return false;
     if (!addZipEntry([from.x, from.y, from.z], [to.x, to.y, to.z], 0.94)) return false;
@@ -2822,6 +2862,7 @@ export async function buildWorld(scene, progress = () => {}) {
     let bridges = 0, zips = 0, springs = 0, wallruns = 0, towerZips = 0, repairs = 0, deadends = 0;
     const key = (c) => `${c.i},${c.j}`;
     const edges = new Map();
+    const reversible = [];
     const touch = (c) => { let set = edges.get(key(c)); if (!set) { set = new Set(); edges.set(key(c), set); } return set; };
     const addEdge = (a, b) => { if (a !== b) touch(a).add(key(b)); };
     const hasEdge = (a, b) => { const set = edges.get(key(a)); return !!set && set.has(key(b)); };
@@ -2831,7 +2872,7 @@ export async function buildWorld(scene, progress = () => {}) {
       if (hasEdge(a, b)) return false;
       const dy = a.main.h - b.main.h;
       const ady = Math.abs(dy);
-      if (dy > 2.5 && addCrossZip(a, b)) { addEdge(a, b); zips++; return true; }            // 高楼 → 低楼：滑索
+      if (dy > 2.5 && addCrossZip(a, b)) { addEdge(a, b); reversible.push([a, b]); zips++; return true; }            // 高楼 → 低楼：滑索
       if (ady <= 2.2 && addBridge(a, b)) { addEdge(a, b); addEdge(b, a); bridges++; return true; } // 高差很小：天桥（双向）
       /* 低楼 → 高楼：弹簧板（初始只放一部分，修复阶段会补齐必需项，避免满城弹板） */
       if (dy < 0 && ady <= 12 && (relaxed || hash2(a.i * 7 + b.i, a.j * 11 + b.j) < 0.4) && addCrossSpring(a, b)) {
@@ -2858,14 +2899,20 @@ export async function buildWorld(scene, progress = () => {}) {
     for (const cell of cellList) {
       if (Math.abs(cell.cz) > PITCH + 2) continue;
       if (cell.cx > corridor.x0 - 30 && cell.cx < corridor.x1 + 30) {
-        const courseH = courseHeightAtX(clamp(cell.cx, -6, 170));
-        const top = Math.max(cell.main.h, courseH);
-        const zEdge = cell.cz > 0 ? corridor.z1 : corridor.z0;
-        const zNear = cell.cz > 0 ? cell.main.z0 : cell.main.z1;
-        if (pathBlocked(new THREE.Vector3(cell.cx, top + 1, zEdge), new THREE.Vector3(cell.cx, top + 1, zNear), 10)) { roots.add(key(cell)); continue; }
-        batcher.box(1.8, 0.24, Math.abs(zNear - zEdge), cell.cx, top - 0.06, (zEdge + zNear) / 2, whiteMat);
-        batcher.plane(1.8, Math.abs(zNear - zEdge), cell.cx, top + 0.065, (zEdge + zNear) / 2, roofMat);
-        addCollider(cell.cx - 0.9, cell.cx + 0.9, top - 0.18, top + 0.06, Math.min(zEdge, zNear), Math.max(zEdge, zNear), 'solid', { mantle: true, name: 'skybridge', surface: 'metal' });
+        // Bridge to an actual tutorial roof, including the gaps between towers.
+        const anchor = world.colliders.find(c => c.building && /^[A-G]$/.test(c.name)
+          && c.min.x + 1 < cell.main.x1 - 1 && c.max.x - 1 > cell.main.x0 + 1);
+        if (!anchor) continue;
+        const x = (Math.max(anchor.min.x, cell.main.x0) + Math.min(anchor.max.x, cell.main.x1)) / 2;
+        const top = Math.max(cell.main.h, anchor.max.y);
+        if (Math.abs(cell.main.h - anchor.max.y) > 2.2) continue;
+        const zEdge = cell.cz > 0 ? anchor.max.z - 0.5 : anchor.min.z + 0.5;
+        const zNear = cell.cz > 0 ? cell.main.z0 + 0.5 : cell.main.z1 - 0.5;
+        if (pathBlocked(new THREE.Vector3(x, top + 1, zEdge), new THREE.Vector3(x, top + 1, zNear), 20)) continue;
+        const len = Math.abs(zNear - zEdge), mid = (zNear + zEdge) / 2;
+        batcher.box(1.8, 0.24, len, x, top - 0.06, mid, whiteMat);
+        batcher.box(0.24, 0.01, len, x, top + 0.066, mid, runnerMatPlain);
+        addCollider(x - 0.9, x + 0.9, top - 0.18, top + 0.06, Math.min(zEdge, zNear), Math.max(zEdge, zNear), 'solid', { mantle: true, name: 'skybridge', surface: 'metal' });
         bridges++;
         roots.add(key(cell));
       }
@@ -2896,6 +2943,7 @@ export async function buildWorld(scene, progress = () => {}) {
       if (pathBlocked(from, to, 18, ignores)) continue;
       if (!addZipEntry([from.x, from.y, from.z], [to.x, to.y, to.z], 0.94)) continue;
       addEdge(cell, best);
+      reversible.push([cell, best]);
       zips++;
       towerZips++;
     }
@@ -2965,18 +3013,6 @@ export async function buildWorld(scene, progress = () => {}) {
       repairs += fixed;
       if (!fixed) break;
     }
-    /* 最后兜底：极个别街区仍不可达时，忽略遮挡强接一条 */
-    const finalSeen = bfs();
-    for (const cell of cellList) {
-      if (finalSeen.has(key(cell))) continue;
-      ignorePathCheck = true;
-      for (const nb of neighborsOf(cell)) {
-        if (!finalSeen.has(key(nb))) continue;
-        if (tryDirected(nb, cell, true)) { repairs++; break; }
-      }
-      ignorePathCheck = false;
-    }
-    const trapped = cellList.length - home.size;
     /* 5) 死路保证：任何街区至少有一条出边，避免 "上得去下不来" */
     for (const cell of cellList) {
       if (hasEdge(cell, cell)) continue;
@@ -2985,6 +3021,45 @@ export async function buildWorld(scene, progress = () => {}) {
       for (const nb of neighborsOf(cell)) {
         if (tryDirected(cell, nb, true)) { deadends++; break; }
       }
+    }
+    // Both zip handles accept interaction. Count uphill travel after placing
+    // optional springboards, so there is still a faster route for speed runs.
+    for (const [a, b] of reversible) addEdge(b, a);
+    const connected = bfs();
+    const returns = new Set(roots);
+    for (let changed = true; changed;) {
+      changed = false;
+      for (const [from, targets] of edges) {
+        if (returns.has(from) || ![...targets].some(to => returns.has(to))) continue;
+        returns.add(from);
+        changed = true;
+      }
+    }
+    for (const cell of cellList) {
+      if (connected.has(key(cell)) && returns.has(key(cell))) continue;
+      const candidates = cellList.filter(c => connected.has(key(c)) && returns.has(key(c))
+        && Math.max(Math.abs(c.i - cell.i), Math.abs(c.j - cell.j)) === 1);
+      for (const nb of candidates) {
+        if (!addCrossZip(cell, nb, true)) continue;
+        addEdge(cell, nb);
+        addEdge(nb, cell);
+        zips++;
+        repairs++;
+        break;
+      }
+    }
+    // Include both directions of late bridge repairs in final reachability.
+    revEdges.clear();
+    for (const [from, targets] of edges) for (const to of targets) {
+      if (!revEdges.has(to)) revEdges.set(to, new Set());
+      revEdges.get(to).add(from);
+    }
+    home = reachRoots();
+    const trapped = cellList.length - home.size;
+    const reached = bfs();
+    for (const cell of cellList) {
+      world.openCity.buildings[buildingBoxes.indexOf(cell.main)].connected =
+        reached.has(key(cell)) && home.has(key(cell));
     }
     /* 6) 屋顶红色跑道墙（原版红色管道动线） */
     for (const b of buildingBoxes) {
@@ -3011,7 +3086,7 @@ export async function buildWorld(scene, progress = () => {}) {
       }
       wallruns++;
     }
-    return { bridges, zips, springs, wallruns, towerZips, repairs, deadends, reachable: bfs().size, canReturn: home.size, trapped, cells: cellList.length };
+    return { bridges, zips, springs, wallruns, towerZips, repairs, deadends, reachable: reached.size, canReturn: home.size, trapped, cells: cellList.length };
   }
   progress(0.70); await yieldFrame();
   buildLandmarks();
@@ -3475,7 +3550,7 @@ export async function buildWorld(scene, progress = () => {}) {
         const x = b.x0 + 2 + hash2(idx + 500, k + 17) * (w - 4);
         const z = b.z0 + 2 + hash2(idx + 900, k + 71) * (d - 4);
         const y = b.h + 1.1 + (idx % 3) * 0.3;
-        defs.push({ x, y, z, id: `coin-${Math.round(b.x0)}-${Math.round(b.z0)}-${k}`, building: b });
+        defs.push({ x, y, z, id: `coin-${b.coinKey}-${k}`, building: b });
       }
     }
     // 倒角币缘与内凹币面。把轴从 Y 转到 Z，让 Y 轴动画呈现正反面。
@@ -3487,12 +3562,26 @@ export async function buildWorld(scene, progress = () => {}) {
     const mat = new THREE.MeshStandardMaterial({ color: 0xffffff, emissive: 0x4a3300, emissiveIntensity: 0.5, metalness: 0.85, roughness: 0.2 });
     const chunkSize = 64;
     let batchedCount = -1;
+    const coinGrid = new SpatialHash(24);
+    const _coinBound = new THREE.Vector3();
+    world.nearbyCoins = (pos, radius, visit) => {
+      const size = coinGrid.size;
+      for (let x = Math.floor((pos.x - radius) / size); x <= Math.floor((pos.x + radius) / size); x++) {
+        for (let z = Math.floor((pos.z - radius) / size); z <= Math.floor((pos.z + radius) / size); z++) {
+          const bucket = coinGrid.cell(x, z);
+          if (bucket) for (const i of bucket) visit(world.coins[i], i);
+        }
+      }
+    };
     world.addCoin = (x, y, z, id, value = 1, radius = 7) => {
       const spot = findCoinPosition(x, y, z, radius);
       if (!spot) return -1;
       const c = { ...spot, id, value, taken: false, phase: Math.random() * Math.PI * 2 };
       const i = world.coins.length;
       world.coins.push(c);
+      const key = coinGrid.key(Math.floor(c.x / coinGrid.size), Math.floor(c.z / coinGrid.size));
+      if (!coinGrid.map.has(key)) coinGrid.map.set(key, []);
+      coinGrid.map.get(key).push(i);
       if (batchedCount >= 0) world.syncCoins();
       return i;
     };
@@ -3502,6 +3591,23 @@ export async function buildWorld(scene, progress = () => {}) {
       world.addCoin((building.x0 + building.x1) / 2, building.h + 1.05,
         (building.z0 + building.z1) / 2, id, value);
     });
+    // Short coin trails teach the wall approach and mark zipline departures.
+    for (const zone of world.zones) {
+      if (zone.name !== 'wallrunZone') continue;
+      const { face, tangent, wallNormal, startT, endT } = zone;
+      for (let i = 1; i <= 3; i++) {
+        const t = (endT - startT) * i / 4;
+        const x = face.x + tangent.x * t + wallNormal.x * 1.25;
+        const z = face.z + tangent.z * t + wallNormal.z * 1.25;
+        if (zone.min.y < 5) continue;
+        world.addCoin(x, zone.min.y + 0.55, z, 'wall-' + [face.x, face.z, zone.min.y, i].join('/'), i === 3 ? 3 : 1, 0);
+      }
+    }
+    for (const {from, to} of world.zips) {
+      const dir = from.clone().sub(to).normalize();
+      world.addCoin(from.x + dir.x * 1.8, from.y, from.z + dir.z * 1.8,
+        'zip-' + [from.x, from.z, to.x, to.z].join('/'), 3, 0);
+    }
     world.syncCoins = () => {
       if (batchedCount !== world.coins.length) {
         for (const mesh of world.coinMeshes) {
@@ -4029,7 +4135,7 @@ export async function buildWorld(scene, progress = () => {}) {
   /* 金币动画：节流到 ~20Hz，且只更新玩家附近的金币，
      避免每帧重建数百个实例矩阵并整块上传到 GPU。 */
   let coinAccum = 0;
-  const _coinBound = new THREE.Vector3();
+
   const dirtyCoinMeshes = new Set();
   const COIN_ANIM_R2 = 72 * 72;
   world.updateCoins = (dt, focus) => {
@@ -4040,14 +4146,13 @@ export async function buildWorld(scene, progress = () => {}) {
     const t = performance.now() * 0.001;
     const fx = focus ? focus.x : 0;
     const fz = focus ? focus.z : 0;
-    for (let i = 0; i < world.coins.length; i++) {
-      const c = world.coins[i];
-      if (c.taken) continue;
+    world.nearbyCoins(focus || {x: 0, z: 0}, 72, (c, i) => {
+      if (c.taken) return;
       const dx = c.x - fx, dz = c.z - fz;
-      if (dx * dx + dz * dz > COIN_ANIM_R2) continue;
+      if (dx * dx + dz * dz > COIN_ANIM_R2) return;
       setCoinInstance(i, c.x, c.y + Math.sin(t * 2.2 + c.phase) * 0.14, c.z, t * 2.2 + c.phase);
       dirtyCoinMeshes.add(c.mesh);
-    }
+    });
     for (const mesh of dirtyCoinMeshes) mesh.instanceMatrix.needsUpdate = true;
     dirtyCoinMeshes.clear();
   };
@@ -4130,12 +4235,12 @@ export async function buildWorld(scene, progress = () => {}) {
     cells: cellList.length,
     colliders: world.colliders.length,
     climbs: world.climbs.length,
-    zips: world.zips.length,
     zones: world.zones.length,
     highlights: world.highlight.length,
     coins: world.coins.length,
     ...roofStats,
     ...connectStats,
+    zips: world.zips.length,
     climbPipes: climbStats,
     streetDoors: streetStats.doors,
     laneDashes: streetStats.dashes,

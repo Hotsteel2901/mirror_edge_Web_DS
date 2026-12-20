@@ -88,6 +88,7 @@ export class Net {
     this.lastHello = 0;
     this.manualClose = false;
     this.selfBest = 0;
+    this.stateSeq = 0;
     this.brokerIndex = -1;
     this.upgrading = false;
     this.upgradeTimer = null;
@@ -134,7 +135,7 @@ export class Net {
     /* 本机广播同步开启，确保同设备多标签零延迟 */
     try {
       this.channel = new BroadcastChannel(`mirrorweb/v1/${room}`);
-      this.channel.onmessage = (e) => this.onMessage('local', JSON.stringify(e.data));
+      this.channel.onmessage = (e) => session === this.session && this.onMessage('local', JSON.stringify(e.data));
     } catch (e) { /* ignore */ }
 
     /* 1. 公共 MQTT 中继 */
@@ -146,7 +147,7 @@ export class Net {
         if (this.manualClose || session !== this.session) return true;
         try {
           const t0 = performance.now();
-          const client = await tryBroker(lib, BROKERS[bi], (topic, payload) => this.onMessage(topic, payload.toString()));
+          const client = await tryBroker(lib, BROKERS[bi], (topic, payload) => session === this.session && this.onMessage(topic, payload.toString()));
           if (this.manualClose || session !== this.session) { try { client.end(true); } catch (e) { /* ignore */ } return true; }
           this.pingMs = Math.max(12, Math.round((performance.now() - t0) * 0.5));
           this.client = client;
@@ -192,7 +193,7 @@ export class Net {
       if (this.brokerIndex === 0 || this.upgrading || !this.mqttLib) return;
       this.upgrading = true;
       try {
-        const client = await tryBroker(this.mqttLib, BROKERS[0], (topic, payload) => this.onMessage(topic, payload.toString()));
+        const client = await tryBroker(this.mqttLib, BROKERS[0], (topic, payload) => session === this.session && this.onMessage(topic, payload.toString()));
         if (this.manualClose || session !== this.session) { client.end(true); return; }
         const old = this.client;
         this.client = client;
@@ -210,8 +211,8 @@ export class Net {
     this.manualClose = true;
     this.session = (this.session || 0) + 1;
     if (this.upgradeTimer) { clearInterval(this.upgradeTimer); this.upgradeTimer = null; }
+    if (this.client || this.channel) this.sendEvent('leave');
     if (this.client) {
-      try { this.publish(`mirrorweb/v1/${this.room}/ev/${this.id}`, JSON.stringify({ v: PROTO, t: 'ev', id: this.id, n: this.name, k: 'leave', d: {} })); } catch (e) { /* ignore */ }
       try { this.client.end(true); } catch (e) { /* ignore */ }
       this.client = null;
     }
@@ -241,8 +242,8 @@ export class Net {
     if (!force && now - this.lastSend < 68) return;
     this.lastSend = now;
     const payload = {
-      v: PROTO, t: 'st', id: this.id, n: this.name, c: this.color,
-      d: data || [0, 0, 0, 0, 0, 0, 1, this.selfBest],
+      v: PROTO, t: 'st', frame: ++this.stateSeq, id: this.id, n: this.name, c: this.color,
+      d: data || [0, -999, 0, 0, 0, 0, 1, this.selfBest],
     };
     this.publish(`mirrorweb/v1/${this.room}/st/${this.id}`, JSON.stringify(payload));
   }
@@ -261,9 +262,14 @@ export class Net {
   sendKudos(targetId, targetName) { this.sendEvent('kudos', { to: targetId, tn: targetName }); }
 
   onMessage(topic, str) {
+    if (typeof str !== 'string' || str.length > 4096) return;
     let msg;
     try { msg = JSON.parse(str); } catch (e) { return; }
-    if (!msg || msg.v !== PROTO) return;
+    if (!msg || msg.v !== PROTO || typeof msg.id !== 'string' || !/^[a-zA-Z0-9_-]{1,32}$/.test(msg.id)) return;
+    if (topic !== 'local' && topic !== `mirrorweb/v1/${this.room}/${msg.t}/${msg.id}`) return;
+    if (typeof msg.n !== 'string') return;
+    if (!Number.isInteger(msg.c) || msg.c < 0 || msg.c > 0xffffff) msg.c = 0x8fd8ff;
+    if (msg.seq !== undefined && (!Number.isSafeInteger(msg.seq) || msg.seq < 0)) return;
     if (msg.id === this.id) {
       if (msg.t === 'ev' && msg.k === 'ping_echo' && this._pingSentAt) {
         this.pingMs = Math.max(1, Math.round(performance.now() - this._pingSentAt));
@@ -273,7 +279,10 @@ export class Net {
     }
     const now = performance.now();
     if (msg.t === 'st') {
-      const d = Array.isArray(msg.d) ? msg.d : [0, 0, 0, 0, 0, 0, 1, 0];
+      const d = msg.d;
+      if (!Array.isArray(d) || d.length !== 8 || !d.every(Number.isFinite)) return;
+      if (d.slice(0, 3).some(n => Math.abs(n) > 2000)) return;
+      if (msg.frame !== undefined && (!Number.isSafeInteger(msg.frame) || msg.frame <= 0)) return;
       let p = this.players.get(msg.id);
       if (!p) {
         p = {
@@ -284,6 +293,8 @@ export class Net {
         this.players.set(msg.id, p);
         this.emit('join', p);
       }
+      if (msg.frame && msg.frame <= (p.frame || 0)) return;
+      p.frame = msg.frame;
       p.prev[0] = p.pos[0]; p.prev[1] = p.pos[1]; p.prev[2] = p.pos[2];
       p.prevYaw = p.yaw;
       p.pos[0] = +d[0] || 0; p.pos[1] = +d[1] || 0; p.pos[2] = +d[2] || 0;
@@ -294,9 +305,18 @@ export class Net {
       p.best = Math.max(p.best, +d[7] || 0);
       p.last = now;
     } else if (msg.t === 'ev') {
+      if (typeof msg.k !== 'string' || !msg.d || typeof msg.d !== 'object') return;
+      if (msg.k === 'ping_mark' && ![msg.d.x, msg.d.y, msg.d.z].every(n => Number.isFinite(n) && Math.abs(n) <= 2000)) return;
       const known = this.players.get(msg.id);
       if (known && msg.seq && known.lastSeq >= msg.seq) return;
       if (known && msg.seq) known.lastSeq = msg.seq;
+      if (msg.k === 'leave') {
+        if (known) {
+          this.players.delete(msg.id);
+          this.emit('leave', known);
+        }
+        return;
+      }
       if (msg.k === 'join') {
         let p = this.players.get(msg.id);
         if (!p) {

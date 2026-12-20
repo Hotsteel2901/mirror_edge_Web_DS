@@ -92,7 +92,8 @@ class ShadowRig {
     const g = texel * stepTexels;
     const u = Math.round(target.dot(this._right) / g) * g;
     const v = Math.round(target.dot(this._up) / g) * g;
-    const w = target.dot(this.dir);
+    // Quantize depth as well, so tiny movements do not invalidate the whole map.
+    const w = Math.round(target.dot(this.dir) / g) * g;
     const su = Math.round(u / texel) * texel;
     const sv = Math.round(v / texel) * texel;
 
@@ -802,6 +803,7 @@ export class Graphics {
     } else {
       u.uContrast.value = 1.08; u.uSat.value = 1.08; u.uGradeMix.value = 0.72; u.uVignette.value = 0.22;
     }
+    this.baseVignette = u.uVignette.value;
   }
 
   /* ---------------------------------------------------- 每帧 */
@@ -809,7 +811,7 @@ export class Graphics {
     this.time += dt;
     const camera = this.camera;
     const P = ctx && ctx.P;
-    if (P) this.shadow.follow(P.pos);
+    if (P && this.renderer.shadowMap.enabled) this.shadow.follow(P.pos);
 
     const d = this.sunDir;
     const camPos = camera.position;
@@ -839,6 +841,7 @@ export class Graphics {
     u.uDamage.value = damp(u.uDamage.value, ctx && ctx.damage ? ctx.damage : 0, 6, dt);
     u.uFlash.value = damp(u.uFlash.value, ctx && ctx.flash ? ctx.flash : 0, 8, dt);
     u.uFlow.value = ctx && ctx.flow ? 1 : 0;
+    u.uVignette.value = this.baseVignette ?? 0.32;
     if (ctx && ctx.focus > 0.01) {
       u.uChroma.value = Math.max(u.uChroma.value, 0.0032 * ctx.focus);
       u.uVignette.value = Math.max(u.uVignette.value, 0.24 + 0.18 * ctx.focus);

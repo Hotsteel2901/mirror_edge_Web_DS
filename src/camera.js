@@ -302,6 +302,7 @@ export class CameraDirector {
     this.climbPhase = 0;
     this.climbAmp = 0;
     this.zipBlend = 0;
+    this.zipPitch = 0;
     this.deadRoll = 0;
 
     /* Layer 4 近战编排状态 */
@@ -362,6 +363,7 @@ export class CameraDirector {
     this.climbPhase = 0;
     this.climbAmp = 0;
     this.zipBlend = 0;
+    this.zipPitch = 0;
     this.deadRoll = 0;
     this.melee = null;
     if (Number.isFinite(baseFov)) this.fov = baseFov;
@@ -834,6 +836,9 @@ export class CameraDirector {
     const zipTarget = isZip ? clamp(hs / 14.5, 0.25, 1.2) : 0;
     if (!paused) this.zipBlend = damp(this.zipBlend, zipTarget, 7, dt);
     const zScale = this.zipBlend * preset.choreoScale * Math.min(1, userBob);
+    // Follow the slope subtly while leaving the player free to look around.
+    const slopePitch = isZip ? clamp(Math.atan2(vy, Math.max(1, hs)), -0.55, 0.55) : 0;
+    if (!paused) this.zipPitch = damp(this.zipPitch, slopePitch * zScale * 0.24, 6, dt);
     const zipFwd = this.zipBlend * 0.055 * (preset.id === 'off' ? 0 : 1);
     const zipRoll = zScale > 0.001 ? noise1D(this.time * 2.4, 21) * (2.8 * DEG2RAD) * zScale : 0;
     const zipNoiseY = zScale > 0.001 ? noise1D(this.time * 13.5, 22) * 0.0042 * zScale : 0;
@@ -991,7 +996,7 @@ export class CameraDirector {
     const rawAddRoll = bobRoll + locoRoll + springRoll + choreoRoll + meleeRoll + shakeRoll;
     const finalRoll = maxAddRoll <= 0 ? 0 : clamp(rawAddRoll, -maxAddRoll, maxAddRoll);
 
-    const addPitch = bobPitch + idlePitch + locoPitch + springPitch + choreoPitch + meleePitch + shakePitch;
+    const addPitch = this.zipPitch + bobPitch + idlePitch + locoPitch + springPitch + choreoPitch + meleePitch + shakePitch;
     const finalPitch = clamp(basePitch + addPitch, -MAX_PITCH_RAD, MAX_PITCH_RAD);
     const finalYaw = yaw + shakeYaw;
 

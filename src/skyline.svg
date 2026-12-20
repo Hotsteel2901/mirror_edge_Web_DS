@@ -1,0 +1,16 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 620 186">
+ <defs>
+  <pattern id="slats" width="7" height="8" patternUnits="userSpaceOnUse"><path d="M0 0H7" stroke="#7698af" stroke-width="3"/></pattern>
+  <linearGradient id="glass" x2="0" y2="1"><stop stop-color="#6891ac"/><stop offset="1" stop-color="#c1ddeb"/></linearGradient>
+ </defs>
+ <circle cx="430" cy="90" r="76" fill="#ff3638"/>
+ <path fill="#d6e7ef" d="M0 186V167h87v-40h42v18h32V94h38v33h67V75h24v68h38V96h110V66h42v38h48V43h61v64h31v79"/>
+ <path fill="url(#glass)" d="M185 186v-48l43-23 38 10v61m70 0V65l55-26 37 9v138m60 0V94l62-12 70 22v82"/>
+ <path fill="white" d="M228 115l38 10v61h-38m163-147 37 9v138h-37m159-104 70 22v82h-70"/>
+ <path fill="url(#slats)" d="M336 65l55-26v147h-55m152-92 62-12v104h-62"/>
+ <path d="M298 186v-53l66-7 63 12v48M565 186v-37l55-38v75" fill="#183446"/>
+ <path d="M364 126l63 12v48h-63" fill="#f6fbff"/>
+ <path d="M112 182l122-22 62 6 66-18 97 6 96-37 65-4" fill="none" stroke="#fa252c" stroke-width="5"/>
+ <path d="M362 148v-34m193 3V82" stroke="#fa252c" stroke-width="3"/>
+ <path d="M269 43l80-15m-112 9 62-12m219 14 74-16" stroke="#fff" stroke-width="3"/>
+</svg>
