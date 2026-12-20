@@ -1036,7 +1036,7 @@ export class AdvancedMusicUI {
         <div class="amui-hero-body">
           <div class="amui-hero-title-row">
             <span class="amui-hero-title">进阶音乐</span>
-            <span class="amui-badge recommend" data-role="badge">推荐开启 · 8首母带原声</span>
+            <span class="amui-badge recommend" data-role="badge">8 TRACKS</span>
             <span class="amui-hero-meta amui-hidden" data-role="meta">WAV · 1/8</span>
           </div>
           <div class="amui-hero-sub" data-role="sub">升级为 8 首高音质实录跑酷原声 · 点击立即试听 · 快捷键 [${this.hotkeyLabel}]</div>
@@ -1044,9 +1044,9 @@ export class AdvancedMusicUI {
       </div>
       <div class="amui-hero-right">
         <div class="amui-transport amui-hidden" data-role="transport">
-          <button type="button" class="amui-icon-btn" data-act="prev" title="上一曲" aria-label="上一曲">⏮</button>
+          <button type="button" class="amui-icon-btn" data-act="prev" title="上一曲" aria-label="上一曲"><svg aria-hidden="true" width="16" height="16" viewBox="0 0 20 20" fill="currentColor"><path d="M3 3H5V17H3ZM17 3V17L6 10Z"/></svg></button>
           <button type="button" class="amui-icon-btn play-cta amui-hidden" data-act="preview" title="立即试听">▶ 试听</button>
-          <button type="button" class="amui-icon-btn" data-act="next" title="下一曲" aria-label="下一曲">⏭</button>
+          <button type="button" class="amui-icon-btn" data-act="next" title="下一曲" aria-label="下一曲"><svg aria-hidden="true" width="16" height="16" viewBox="0 0 20 20" fill="currentColor"><path d="M15 3H17V17H15ZM3 3V17L14 10Z"/></svg></button>
         </div>
         <button type="button" class="amui-switch-btn" data-role="switch" role="switch" aria-checked="false" aria-label="切换进阶音乐">
           <span class="amui-switch-label" data-role="switch-label">开启进阶</span>
@@ -1608,7 +1608,7 @@ export class AdvancedMusicUI {
     };
 
     // 状态徽章文本与样式（OFF 时固定展示进阶原声曲库数量 advTotal）
-    let badgeText = `推荐开启 · ${advTotal}首母带原声`;
+    let badgeText = `${advTotal} TRACKS`;
     let badgeKind = 'recommend';
     if (adv) {
       if (isLoading) {
@@ -1637,7 +1637,7 @@ export class AdvancedMusicUI {
       if (adv) hero.meta.textContent = formatTag;
 
       if (!adv) {
-        hero.sub.textContent = `${advTotal} 首原声曲目 · 点击开启并试听`;
+        hero.sub.textContent = `${advTotal} 首原声曲目 · 开启试听`;
       } else if (isError) {
         hero.sub.textContent = info.error || '点击「试听」或曲目即可开启声音';
       } else if (isLoading) {
@@ -1668,7 +1668,7 @@ export class AdvancedMusicUI {
       syncIndicators(hud);
       hud.state.textContent = adv ? (isLoading ? '缓冲' : 'ON') : 'OFF';
       if (!adv) {
-        hud.track.textContent = `推荐开启 · ${advTotal}首母带原声`;
+        hud.track.textContent = `${advTotal} TRACKS`;
       } else if (isError) {
         hud.track.textContent = info.error || '点击重试播放';
       } else if (isLoading) {
