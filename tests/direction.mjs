@@ -95,3 +95,46 @@ for(const [x,z] of [[0,1],[1,0],[0,-1],[-1,0]]) {
   close(P.vel.x,8.6);close(P.vel.z,0);
 }
 console.log('Direction checks passed: pads, walls, pipes, zip release');
+
+// A thin obstacle between the runner and wall must block the initial snap.
+// Check both axes and travel directions, including a low frame rate.
+for (const axis of ['x','z']) for (const sign of [-1,1]) {
+  for (const obstacle of ['snap','corner','floor','ceiling','back']) {
+    const {P,world,update}=fixture();
+    const side=axis==='x'?'z':'x';
+    const tangent=new V(), normal=new V();
+    tangent[axis]=1;
+    normal[side]=1;
+    world.zones.push({name:'wallrunZone', tangent, wallNormal:normal, face:new V(),
+      min:new V(-10,-10,-10),max:new V(10,10,10),startT:-10,endT:10});
+    P.pos.set(0,1,0);
+    P.pos[side]=obstacle==='snap'?3:obstacle==='back'?-0.3:0.5;
+    P.vel[axis]=9*sign;
+    const min=new V(-10,-10,-10), max=new V(10,10,10);
+    if(obstacle==='snap'){ min[side]=1.5; max[side]=1.52; }
+    if(obstacle==='corner'){ if(sign>0) min[axis]=1.8; else max[axis]=-1.8; }
+    if(obstacle==='floor'){ max.y=0.88; P.vel.y=-1; }
+    if(obstacle==='ceiling'){ min.y=1+P.height+0.08; P.vel.y=1.2; }
+    if(obstacle==='back') min.y=20;
+    world.queryAABB=(lo,hi,out)=>{
+      out.length=0;
+      if(['x','y','z'].every(k=>hi[k]>min[k] && lo[k]<max[k])) out.push({min,max,kind:'solid'});
+    };
+    update(0.05);
+    if(obstacle==='snap'||obstacle==='back'){
+      assert.equal(P.moveState,'normal',obstacle);
+      close(P.pos[side],obstacle==='snap'?3:-0.3);
+    } else {
+      assert.equal(P.moveState,'wallrun');
+      for(let i=0;i<12 && P.moveState==='wallrun';i++){
+        update(0.05);
+        if(obstacle==='corner') assert.ok(P.pos[axis]*sign<=1.42+1e-6);
+        if(obstacle==='floor') assert.ok(P.pos.y>=max.y-1e-6);
+        if(obstacle==='ceiling') assert.ok(P.pos.y+P.height<=min.y+1e-6);
+      }
+      assert.equal(P.moveState,'normal',obstacle);
+      if(obstacle==='floor') assert.ok(P.vel[axis]*sign>0);
+    }
+  }
+}
+console.log('Wall clearance checks passed');

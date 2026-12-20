@@ -213,7 +213,6 @@ export function createPlayer(world, hooks) {
       sweepMax.set(P.pos.x + PHYS.PLAYER_RADIUS + 0.05, P.pos.y + height + 0.02, P.pos.z + PHYS.PLAYER_RADIUS + 0.05);
       world.queryAABB(sweepMin, sweepMax, sweepOut);
       for (const b of sweepOut) {
-        if (P.moveState === 'wallrun' && b.wallSolid) continue;
         const pminx = P.pos.x - PHYS.PLAYER_RADIUS, pmaxx = P.pos.x + PHYS.PLAYER_RADIUS;
         const pminy = P.pos.y, pmaxy = P.pos.y + height;
         const pminz = P.pos.z - PHYS.PLAYER_RADIUS, pmaxz = P.pos.z + PHYS.PLAYER_RADIUS;
@@ -442,6 +441,36 @@ export function createPlayer(world, hooks) {
     P.fovKick = 3.5;
   }
 
+  // 墙跑会跨过常规碰撞分支。移动前检查整段包围盒，包含吸附位移、
+  // 头顶和脚下。仅容忍接触面的浮点误差，不能忽略相交的其他跑墙。
+  const wallTarget = new THREE.Vector3();
+  function wallPathClear(target) {
+    const skin = 1e-5;
+    const r = PHYS.PLAYER_RADIUS - skin;
+    sweepMin.set(Math.min(P.pos.x, target.x) - r, Math.min(P.pos.y, target.y) + skin,
+      Math.min(P.pos.z, target.z) - r);
+    sweepMax.set(Math.max(P.pos.x, target.x) + r, Math.max(P.pos.y, target.y) + Math.max(P.height, PHYS.PLAYER_HEIGHT) - skin,
+      Math.max(P.pos.z, target.z) + r);
+    world.queryAABB(sweepMin, sweepMax, sweepOut);
+    return sweepOut.length === 0;
+  }
+
+  function canAttach(zone) {
+    const dist = P.pos.dot(zone.wallNormal) - zone.face.dot(zone.wallNormal);
+    if (dist < 0) return false;
+    wallTarget.copy(P.pos).addScaledVector(zone.wallNormal, PHYS.PLAYER_RADIUS - dist);
+    return wallPathClear(wallTarget);
+  }
+
+  function leaveWall() {
+    P.moveState = 'normal';
+    P.wallrun = null;
+    P.wallSide = 0;
+    P.wallNormal.set(0, 0, 0);
+    P.wallCooldown = PHYS.WALLRUN_COOLDOWN;
+    audio.stopLoop('wall', 0.12);
+  }
+
   function enterWallrun(zone) {
     setState('wallrun');
     const reverse = P.vel.dot(zone.tangent) < 0;
@@ -472,20 +501,14 @@ export function createPlayer(world, hooks) {
       7.3,
       tangent.z * speed + normal.z * 4.8,
     );
-    P.pos.y += 0.03;
-    P.moveState = 'normal';
+    leaveWall();
     P.grounded = false;
     P.coyote = 0;
     P.fallStartY = P.pos.y;
-    P.wallrun = null;
-    P.wallSide = 0;
-    P.wallNormal.set(0, 0, 0);
-    P.wallCooldown = PHYS.WALLRUN_COOLDOWN;
     P.fovKick = 4.5;
     P.trauma = Math.max(P.trauma, 0.16);
     pushCamEvent('wallJump', { side: prevWallSide, auto: !!auto });
     if (!auto) gain(100, 'WALL-JUMP');
-    audio.stopLoop('wall', 0.12);
     audio.walljump();
     const side = normal.clone().multiplyScalar(-PHYS.PLAYER_RADIUS);
     world.burst(new THREE.Vector3(P.pos.x + side.x, P.pos.y + 1.0, P.pos.z + side.z), 0xff5544, 16, { life: 0.5, spread: 2.4, upBias: 0.6 });
@@ -1060,11 +1083,29 @@ export function createPlayer(world, hooks) {
             world.burst(new THREE.Vector3(P.pos.x, P.pos.y + 0.4, P.pos.z), 0x5ad7ff, 12, { life: 0.55, spread: 1.8, upBias: 2.2, gravity: -4, additive: true, size: 0.16 });
           }
         } else if (b.name === 'wallrunZone' && P.moveState === 'normal' && !P.grounded && P.wallCooldown <= 0 && Math.abs(P.vel.y) < 7.2) {
-          if (b.tangent && Math.abs(P.vel.dot(b.tangent)) > 5.8) {
+          if (b.tangent && Math.abs(P.vel.dot(b.tangent)) > 5.8 && canAttach(b)) {
             enterWallrun(b);
             break;
           }
         }
+      }
+    }
+
+    if (P.moveState === 'wallrun') {
+      const { zone, tangent } = P.wallrun;
+      const normal = zone.wallNormal;
+      const dist = P.pos.dot(normal) - zone.face.dot(normal);
+      wallTarget.copy(P.pos).addScaledVector(normal, PHYS.PLAYER_RADIUS - dist)
+        .addScaledVector(tangent, PHYS.SPRINT_SPEED * dt);
+      wallTarget.y += (P.vel.y - PHYS.WALLRUN_GRAVITY * dt) * dt;
+      if (!wallPathClear(wallTarget)) {
+        // 撞楼角才刹停。纯落地或顶头时保留沿墙惯性，交回普通碰撞处理。
+        wallTarget.copy(P.pos).addScaledVector(tangent, PHYS.SPRINT_SPEED * dt);
+        const speed = wallPathClear(wallTarget) ? PHYS.SPRINT_SPEED : 0;
+        P.vel.x = tangent.x * speed;
+        P.vel.z = tangent.z * speed;
+        leaveWall();
+        if (jumpQueued) { jumpQueued = false; P.jumpBuffer = PHYS.JUMP_BUFFER; }
       }
     }
 
@@ -1092,10 +1133,7 @@ export function createPlayer(world, hooks) {
       P.vel.x = tangent.x * PHYS.SPRINT_SPEED;
       P.vel.z = tangent.z * PHYS.SPRINT_SPEED;
       P.vel.y -= PHYS.WALLRUN_GRAVITY * dt;
-      P.pos.addScaledVector(tangent, PHYS.SPRINT_SPEED * dt);
-      P.pos.y += P.vel.y * dt;
-      const dist = P.pos.dot(normal) - wz.face.dot(normal);
-      P.pos.addScaledVector(normal, PHYS.PLAYER_RADIUS - dist);
+      P.pos.copy(wallTarget);
       P.grounded = false;
       advanceStrideClock(dt, PHYS.SPRINT_SPEED, true);
       audio.setLoop('wall', { gain: 0.1, freq: 340 }, 0.08);

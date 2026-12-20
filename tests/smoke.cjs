@@ -69,6 +69,32 @@ const assert = require('node:assert/strict');
       for (const c of w.climbs) for (const a of [c.exitBottom, c.dismount]) {
         check(w.findLanding(a.x, a.y - 0.06, a.z, 8, 0.4), `Blocked climb exit at ${a.toArray()}`);
       }
+      // Run each real wall in both directions, checking the player's full volume.
+      const {PHYS} = await import('/src/util.js');
+      let wallRuns = 0, wallSteps = 0;
+      move.x = move.y = move.len = 0;
+      for (const wall of w.zones.filter(z => z.name === 'wallrunZone')) {
+        for (const sign of [-1, 1]) {
+          const pos = wall.face.clone().addScaledVector(wall.wallNormal, 0.85)
+            .addScaledVector(wall.tangent, (wall.endT - wall.startT) * 0.5);
+          pos.y = (wall.min.y + wall.max.y) / 2;
+          probe.teleport(pos.x, pos.y, pos.z, 0);
+          const runner = probe.P;
+          runner.wallCooldown = 0;
+          runner.vel.copy(wall.tangent).multiplyScalar(sign * 10);
+          for (let step = 0; step < 100; step++) {
+            probe.update(1/60);
+            if (runner.moveState !== 'wallrun') break;
+            if (!step) wallRuns++;
+            wallSteps++;
+            const {x,y,z} = runner.pos, r = PHYS.PLAYER_RADIUS - 0.0001;
+            const hits = w.queryAABB({x:x-r,y:y+0.0001,z:z-r}, {x:x+r,y:y+runner.height-0.0001,z:z+r});
+            check(!hits.length, `Wall penetration at ${runner.pos.toArray()}`);
+          }
+        }
+      }
+      check(wallRuns >= 2 && wallSteps > 100, 'No sustained wall runs');
+      move.len = 1;
       const card = document.querySelector('#menu .card');
       for (const button of document.querySelectorAll('.tools button')) {
         button.click();
@@ -186,7 +212,7 @@ const assert = require('node:assert/strict');
       check(!grid.active && m.profile.credits === balance, 'Bad timeout settlement');
       document.querySelector('#btn-finish-continue').click();
       check(!m.isPaused() && m.ultra.mode === 'freerun', 'Cannot return to free run');
-      return { stages, padChecks, climbs:w.climbs.length, cells: g.cells, buildings: g.buildings, coins: w.coins.length, zips: w.zips.length };
+      return { stages, wallRuns, wallSteps, padChecks, climbs:w.climbs.length, cells: g.cells, buildings: g.buildings, coins: w.coins.length, zips: w.zips.length };
     });
     console.log(report);
     assert.deepEqual(errors, []);
