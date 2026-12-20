@@ -310,7 +310,7 @@ export class UltraSystem {
         const landing = this.api.getWorld()?.findLanding(...lm.pos, lm.search);
         if (!landing) { this.api.showToast('地标附近暂无安全落脚点', 2000); return; }
         this.toggleSocial(false);
-        this.api.teleport(...landing, lm.yaw);
+        if (this.api.teleport(...landing, lm.yaw) === false) return;
         audio.whoosh();
         this.api.showToast(`✦ 已传送至 ${lm.name}`, 2000);
       });
@@ -542,10 +542,9 @@ export class UltraSystem {
   }
 
   /* ------------------------------------------------ 玩法模式 */
-  setGameMode(mode) {
+  setGameMode(mode, persist = true) {
     this.mode = mode;
-    settings.gameMode = mode;
-    saveSettings();
+    if (persist) { settings.gameMode = mode; saveSettings(); }
     this.modeTimer = 0;
     this.pursuitBonusAcc = 0;
     this.flowRushScore = 0;
@@ -756,7 +755,7 @@ export class UltraSystem {
         const landing = this.api.getWorld()?.findLanding(p.pos[0] + 1.5, p.pos[1], p.pos[2] + 1.5, 6, 4);
         if (!landing) { this.api.showToast('附近没有安全落点，等对方落地后再试', 1800); return; }
         this.toggleSocial(false);
-        this.api.teleport(...landing, p.yaw);
+        if (this.api.teleport(...landing, p.yaw) === false) return;
         audio.whoosh();
         this.api.showToast(`⚡ 已传送至 ${p.name} 身边`, 1800);
       });

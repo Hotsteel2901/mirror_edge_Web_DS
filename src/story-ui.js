@@ -6,7 +6,7 @@
      1. 加密无线电通讯栏 (Encrypted Radio Comms Bar) — 移动中非阻塞播放
      2. 章节标题 / 结算横幅 (Chapter Title & Debrief Banner)
      3. 战术战斗 HUD — 红闪缴械脉冲提示、目标敌军血条/状态牌、方向受击弧、招式反馈流、终端接入条
-     4. 主菜单剧情战役卡片 (Main Menu Story Campaign Card) + 6 章快速选关抽屉
+     4. 主菜单剧情战役卡片 (Main Menu Story Campaign Card) + 章节快速选关抽屉
    ========================================================================= */
 
 const STYLE_ID = 'me-story-ui-style';
@@ -653,7 +653,7 @@ export class StoryUI {
 
     this._menuCardEl.innerHTML = `
       <div class="me-sc-top">
-        <span class="me-sc-badge">STORY CAMPAIGN // 潮汐警报 · 六章行动</span>
+        <span class="me-sc-badge">STORY CAMPAIGN // 潮汐警报 · ${chapters.length} 章行动</span>
         <span class="me-sc-pips">${pipsHtml}<span>${allDone ? `${chapters.length}/${chapters.length} 已通关` : `第 ${nextIdx + 1}/${chapters.length} 章`}</span></span>
       </div>
       <div class="me-sc-body">

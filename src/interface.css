@@ -1,48 +1,132 @@
-#menu {background:linear-gradient(120deg,#bacfdbcc,#39516acc);backdrop-filter:blur(5px)}
-#menu .card {width:min(950px,95vw);padding:0 24px 18px;border:0;border-radius:12px;background:#101b27;box-shadow:0 25px 85px #0d203b55;scrollbar-width:thin}
-#menu .city-header {margin:0 -24px;padding:31px 30px 24px;background:#edf6fa url(skyline.svg) right bottom/auto 100% no-repeat;color:#152a3d}
-#menu .tag {display:inline-block;background:transparent;border:0;padding:0;letter-spacing:3px;color:#42647c;font:700 11px monospace}
-#menu h1 {font:italic 950 clamp(36px,5vw,65px)/1.08 Arial,sans-serif;letter-spacing:-.065em;color:#132639;margin:7px 0 5px;text-shadow:none}
-#menu h1 .edge {color:#e91d32;text-shadow:none}
-#menu .subtitle {font-weight:700;color:#28475e;letter-spacing:4px}
-#menu .launch {display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin:19px 0}
-#menu .btn,#menu .me-sc-actions button,.scard .btn {border-radius:5px;box-shadow:none;min-height:39px;letter-spacing:1px}
-#menu #btn-start {background:#ec2537;color:white;min-width:190px;min-height:46px;margin:0;border:none}
+/* A bright lake behind the menu, darker translucent surfaces while running. */
+:root {
+  --gel:linear-gradient(#7de7ff 0%,#29bcf4 43%,#0084cf 49%,#006fb7 72%,#13bff2 100%);
+  --shine:inset 0 1px 2px white,inset 0 -2px 6px #10e8ff75,0 3px 7px #00447542;
+}
+.overlay:where(:not(#loading,#menu)) {background:linear-gradient(145deg,#009de340,#093459ad);backdrop-filter:blur(7px)}
+.overlay:where(:not(#loading,#menu)) .card,.scard,.kcard,.mcard {
+  background:linear-gradient(155deg,#084467ed,#052640f5 55%,#00607aee);
+  border:1px solid #c2fbff7a;box-shadow:inset 0 1px 1px #fff6,0 15px 45px #0038534d
+}
+.overlay .btn,#menu .me-sc-actions button,.tools button {border-radius:24px;box-shadow:var(--shine);min-height:40px;letter-spacing:.6px;border:1px solid #cbffffc9;color:white;background:var(--gel);text-shadow:0 1px 2px #075487}
+.overlay .btn.ghost,#menu .me-sc-btn-ghost,.tools button {color:#07476c;background:linear-gradient(#fff,#d6f5ff 45%,#a7dff9 50%,#dcffff);text-shadow:0 1px white}
+.overlay button:focus-visible {outline:3px solid #ffc900;outline-offset:2px}
+.overlay button:hover:not(:disabled) {filter:brightness(1.07)}
+#menu {background:linear-gradient(#0f8fff24,#0093d92e),url(aero.svg) center/cover;backdrop-filter:none}
+#menu .card {
+  width:min(904px,95vw);padding:0 22px 14px;border:2px solid #fff9;border-radius:26px;
+  background:linear-gradient(132deg,#e1fbffdf,#a6e6fa99 48%,#befff2ce);
+  box-shadow:0 18px 75px #06466870,inset 0 2px 1px #fff,inset 0 -4px 10px #f6ffff;scrollbar-width:thin;
+  color:#073e64;scrollbar-color:#288bbe90 transparent
+}
+#menu .city-header {
+  margin:0 -22px;padding:24px 27px 30px;background:linear-gradient(100deg,#f5fffd 0%,#dcfbffde 30%,transparent 64%),url(aero.svg) center 52%/cover;
+  border-bottom:2px solid white;box-shadow:inset 0 2px 3px white
+}
+#menu .tag {background:none;border:0;padding:0;color:#086690;font:700 11px monospace;letter-spacing:2px}
+#menu h1 {font:italic 950 clamp(34px,5vw,62px)/1.08 Arial,sans-serif;letter-spacing:-.065em;color:#004c7b;margin:5px 0;text-shadow:0 2px 0 white,0 4px 10px #00699f30}
+#menu h1 .edge {color:#eb2540;text-shadow:0 2px 0 white}
+#menu .subtitle {font-weight:700;color:#064367;letter-spacing:4px}
+#menu #amui-menu-hero {
+  margin:-13px 0 0;padding:13px 18px;border:1px solid #fff;border-radius:19px;animation:none;
+  background:linear-gradient(180deg,#00c4ed,#0384c6 48%,#0162a4 51%,#027cb7 87%,#04b8d8);
+  box-shadow:inset 0 2px 6px #fff9,0 4px 14px #00558655
+}
+#menu #amui-menu-hero::before,#menu #amui-menu-hero::after {display:none}
+#menu #amui-menu-hero.is-on {background:linear-gradient(#24dada,#008eac 46%,#006283 50%,#00a6a3)}
+#menu .amui-hero-title {font-size:21px;text-shadow:0 2px 3px #00629c}
+#menu .amui-hero-emblem {border-radius:50%;background:radial-gradient(circle at 40% 15%,white,#9eec22 22%,#35a500 62%,#97ff44);box-shadow:var(--shine);border:1px solid white}
+#menu .amui-hero-sub,#menu .amui-hero-meta {color:#fff}
+#menu .amui-badge {background:#004578aa;color:#e0ffff;border:1px solid #a1ecff}
+#menu .amui-switch-btn {padding:8px 15px;background:linear-gradient(#efff83,#b7ef41 45%,#89ce14 50%,#c6fa58);color:#164900;border:1px solid white;box-shadow:var(--shine);min-height:44px}
+#menu .amui-switch-btn .amui-switch-label {color:#184503;text-shadow:0 1px #fff8;font-size:14px}
+#menu .amui-switch-track {background:#125376}
+#menu .amui-switch-btn.is-on .amui-switch-track {background:#029641}
+#menu .launch {display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin:16px 0}
+#menu #btn-start {min-width:200px;min-height:46px;margin:0;background:linear-gradient(#ff928d,#ff4f56 44%,#de1738 50%,#ff4354);text-shadow:0 1px #8e0622}
+#menu #btn-start-power {background:var(--gel);color:#fff;text-shadow:0 1px 2px #00598b;min-height:46px;font-size:15px}
 #menu #btn-open-settings-menu {margin-left:auto}
-#menu .me-story-card {margin:0 0 16px;padding:17px 18px;border:1px solid #324459;border-left:4px solid #ff3845;background:linear-gradient(105deg,#213347,#172533);border-radius:6px;box-shadow:none}
-#menu .me-sc-hook {font-size:14px;line-height:1.65;color:#deeaf5}
-#menu .me-sc-title {font-size:19px}
-#menu .me-sc-btn-primary {background:#fff;color:#152a3d;border:0}
-#menu .me-sc-meta,#menu .me-sc-pips,#menu #menu-best {color:#adc0d0!important}
-#menu .tools {display:flex;flex-wrap:wrap;gap:7px;border-top:1px solid #304355;padding:14px 0 6px}
-.tools button {flex:1;min-height:40px;border:none;border-radius:4px;color:#cbd9ea;background:#203143;font:600 13px inherit;cursor:pointer}
-.tools button[aria-expanded=true],.tools button:hover {background:#c7eafc;color:#132639}
+#menu .me-story-card {padding:15px 18px;margin:0 0 14px;border:1px solid #fff;border-radius:18px;box-shadow:inset 0 1px white,0 3px 9px #00416d33;background:linear-gradient(125deg,#fff,#edffffe6 50%,#bfeefe)}
+#menu .me-sc-badge,#menu .me-sc-title small,#menu .me-sc-pips,#menu .me-sc-meta,#menu .me-sc-meta b {color:#136089}
+#menu .me-sc-title {font-size:19px;color:#02396b}
+#menu .me-sc-hook {font-size:14px;line-height:1.65;color:#15435f}
+#menu .me-sc-pip {background:#accdda}
+#menu .me-sc-pip.cur {background:#f52840}
+#menu .me-sc-pip.done {background:#00aa79}
+#menu .me-sc-ch {background:#e9fbff;color:#064273;border-color:#91cce4}
+#menu .me-sc-ch.cur {background:#fff;border-color:#df2348}
+#menu .me-sc-ch-sub,#menu .me-sc-ch-st {color:#104d72}
+#menu .me-sc-ch:disabled {opacity:.65}
+#menu .tools {display:flex;gap:8px;padding-bottom:5px}
+.tools button {flex:1;font-size:14px;font-weight:bold;cursor:pointer}
+.tools button[aria-expanded=true] {background:var(--gel);color:white;text-shadow:0 1px #054578}
 #menu .menu-grid {display:block}
-#menu .menu-grid>div:not([hidden]) {padding:12px 4px 4px}
-#menu .settings-row {font-size:14px;min-height:35px}
-#menu .settings-row select,#menu .settings-row input[type=text] {font-size:14px;max-width:65%;min-height:32px}
+#menu .menu-grid>div:not([hidden]) {padding:12px 15px;background:#003453ed;border-radius:18px;color:white;margin-top:8px}
+#menu .settings-row {font-size:14px;min-height:36px}
+#menu .settings-row select,#menu .settings-row input[type=text] {font-size:15px;max-width:65%;min-height:34px}
 #menu .desktop-keys {font-size:13px;gap:8px}
-#menu .amui-menu-hero {box-shadow:none;border-color:#47637a;background:#172533}
-#menu button:focus-visible,.card button:focus-visible {outline:3px solid #5ad7ff;outline-offset:2px}
+#menu #menu-best {color:#064770!important;font-weight:600}
 .scard button:disabled,.kcard:disabled {cursor:default;opacity:.72;transform:none}
 .kcard.equipped:disabled {opacity:1}
 #hud-top,.qbtn,#speed-box {font-variant-numeric:tabular-nums}
+#power-hud {background:linear-gradient(#074c74eb,#052840ef);border:1px solid #a0eeff;border-radius:15px;box-shadow:var(--shine);width:min(342px,91vw);color:#fff}
+#power-line {display:flex;gap:4px;margin:5px 0}
+#power-line i {flex:1;height:6px;border-radius:4px;background:#618197}
+#power-line .ready {background:#ffd148}
+#power-line .online {background:#62ffbf;box-shadow:0 0 6px #0ac}
+#power-hint {font-size:12px;color:#e1fcff;letter-spacing:0}
+#power-charge {accent-color:#ffcb50}
+#power-hud.sync #power-charge {accent-color:#7fffc2}
+#power-hud.sync #power-hint {color:#83ffcb;font-weight:bold}
+#power-hud.sync {border-color:#7fffc2;box-shadow:0 0 16px #7fffc266}
+#power-summary {margin:8px auto;max-width:460px;line-height:1.8;font-size:13px;color:#cbffed;font-variant-numeric:tabular-nums}
+body:has(#power-hud:not(.hidden)) #objective {top:175px}
 @media(max-width:780px){
- #menu .city-header {background-size:auto 78%;background-position:calc(100% + 65px) bottom;padding:22px 17px}
+ #menu .city-header {margin:0 -14px;padding:17px 15px 23px;background-position:0 0,center 45%}
  #menu .card {padding:0 14px 12px}
- #menu .city-header {margin:0 -14px;background-image:linear-gradient(90deg,#edf6fa 31%,transparent 80%),url(skyline.svg);background-size:100% 100%,auto 78%;background-position:0 0,calc(100% + 65px) bottom}
- #menu .subtitle {font-size:10px;letter-spacing:2px}
+ #menu h1 {font-size:clamp(30px,8.3vw,44px)}
+ #menu .subtitle,#menu .tag {font-size:10px;letter-spacing:1.3px}
  #menu .launch {gap:6px;margin:12px 0}
  #menu #btn-start {width:100%}
- #menu .launch .btn.ghost {flex:1;font-size:12px;padding:6px 2px;margin:0}
+ #menu .launch .btn.ghost {flex:1;font-size:13px;padding:5px 2px;margin:0}
  #menu .me-story-card {padding:12px}
- #menu .me-sc-body,#menu .me-sc-top {flex-wrap:wrap;gap:8px}
+ #menu .me-sc-body,#menu .me-sc-top {flex-wrap:wrap;gap:7px}
  #menu .me-sc-actions {flex-wrap:wrap;justify-content:flex-start}
  #menu .me-sc-actions button {font-size:12px;padding:7px}
  #menu .desktop-keys {grid-template-columns:1fr}
  #menu .settings-row input[type=text] {font-size:16px}
  #menu .tools button {min-height:44px}
+ #menu #amui-menu-hero {padding:10px 12px;gap:6px}
+ #menu .amui-hero-title {font-size:18px}
+ #menu .amui-hero-right {flex-wrap:wrap;justify-content:space-evenly;gap:5px}
+ #menu .amui-switch-btn {flex:1;justify-content:center;padding:6px}
+ #menu .amui-kbd {display:none}
+ #menu .amui-hero-meta {display:none}
+ body.touch-mode:has(#power-hud:not(.hidden)) #objective {top:calc(268px + env(safe-area-inset-top))}
+}
+@media(max-height:510px) and (orientation:landscape){
+ #menu .city-header {padding:9px 20px 18px}
+ #menu h1 {font-size:32px}
+ #menu .subtitle {display:none}
+ body.touch-mode #power-hud {top:58px;width:285px}
+ body.touch-mode:has(#power-hud:not(.hidden)) #objective {top:148px}
 }
 @media(prefers-reduced-motion:reduce){
  #menu *, .hud *, .overlay {animation:none!important;transition:none!important}
+}
+#radio-log {background:#072c48a0;border:1px solid #99defb70;border-radius:14px;padding:12px;color:#e6faff;font-size:14px;line-height:1.65}
+#radio-log summary {cursor:pointer;color:#80ffde;font-weight:bold}
+#radio-log p {margin:8px 0}
+#menu .me-sc-pip {width:10px}
+#menu .me-sc-drawer.open {max-height:48vh;overflow:auto}
+@media(max-width:560px){#menu .me-sc-drawer.open {grid-template-columns:1fr}}
+#menu .amui-icon-btn {min-width:38px;min-height:38px}
+#menu .amui-icon-btn.preview-cta {font-size:12px}
+#menu .amui-hero-emblem .amui-beacon {background:#fff;box-shadow:0 0 12px #fff}
+@media(max-width:420px){
+ #menu .amui-badge {font-size:10px;letter-spacing:0}
+ #menu .me-sc-badge {letter-spacing:1px;font-size:10px}
+ #menu .me-sc-pips {gap:3px;flex-wrap:wrap}
+ #menu .amui-hero-right .amui-transport {gap:3px}
+ #menu .amui-hero-right .amui-switch-btn {gap:5px}
 }

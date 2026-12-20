@@ -17,6 +17,15 @@ const assert = require('node:assert/strict');
     });
     await page.goto('http://localhost:8080/', { waitUntil: 'domcontentloaded' });
     await page.waitForFunction(() => document.querySelector('#loading.hidden') && window.__MIRROR?.missions, null, { timeout: 150000 });
+    const hero = page.locator('#amui-menu-hero [role=switch]');
+    const box = await hero.boundingBox();
+    assert.ok(box && box.y >= 0 && box.y + box.height < 800, 'Music switch outside first screen');
+    await hero.tap({timeout: 90000});
+    await page.waitForFunction(() => {
+      const {music} = window.__MIRROR;
+      return music.advanced && !music.media?.paused && music.media?.currentTime > 0;
+    }, null, {timeout: 90000});
+    assert.equal(await hero.getAttribute('aria-checked'), 'true');
     const report = await page.evaluate(() => {
       const m = window.__MIRROR, w = m.world, g = w.generationStats;
       const check = (ok, reason) => { if (!ok) throw new Error(reason); };
@@ -41,9 +50,10 @@ const assert = require('node:assert/strict');
       }
       document.querySelector('[data-act="start-story"]').click();
       check(m.state() === 'playing' && m.missions.active?.story, 'Story did not start');
-      for (let i = 0; i < 6; i++) {
+      check(m.missions.storyDefs().length === 10, 'Missing chapters');
+      for (let i = 0; i < m.missions.storyDefs().length; i++) {
         for (const s of m.missions.buildStoryMission(i).stages) {
-          check(s.roof && w.findLanding(s.x, s.y - 1.55, s.z, 0, 1), 'Unsafe stage ' + s.label);
+          check((s.roof || s.station !== undefined) && w.findLanding(s.x, s.y - 1.55, s.z, 0, 1), 'Unsafe stage ' + s.label);
         }
       }
       check(m.stats.coins === 0, 'Obsolete coin in HUD');
@@ -70,7 +80,85 @@ const assert = require('node:assert/strict');
       check(m.P.moveState === 'zipline', 'Missed airborne grab');
       m.step(140);
       check(m.P.moveState !== 'zipline' && Number.isFinite(m.P.pos.y), 'Zip release failed');
-      return { cells: g.cells, buildings: g.buildings, coins: w.coins.length, zips: w.zips.length };
+      // Exercise the campaign state machine. Simulate travel and cleared
+      // encounters, while using real mission selection, timers and rewards.
+      const ms = m.missions;
+      check(!ms.startStoryChapter(9), 'Final chapter unlocked early');
+      let stages = 0;
+      for (let chapter = 0; chapter < 10; chapter++) {
+        check(ms.startStoryChapter(chapter), 'Could not start chapter ' + chapter);
+        const mission = ms.active;
+        for (const st of mission.stages) {
+          check(ms.active === mission && mission.stages[mission.stage] === st, 'Stuck at ' + st.label);
+          m.teleport(st.x, st.y - 1.55, st.z);
+          m.P.grounded = true;
+          if (st.type === 'clear') {
+            check(m.combat.getMissionAliveCount(st.squadTag) > 0, 'Missing squad');
+            m.combat.clearMissionSquad(st.squadTag);
+          }
+          ms.update(st.type === 'hack' ? st.hackDuration + 0.1 : 0.05, m.P);
+          stages++;
+        }
+        check(ms.active === null && m.profile.story === chapter + 1, 'No chapter advancement');
+      }
+      check(ms.storyDone() && ms.transcript.at(-1).text.includes('交班'), 'Missing ending');
+      m.toggleMissions(true);
+      check(document.querySelector('#radio-log').textContent.includes('交班'), 'No radio archive');
+      m.toggleMissions(false);
+      const grid = m.powerRun;
+      document.querySelector('#btn-pause-power').click();
+      check(grid.active && w.powerCourse.escapeZip, 'Missing grid or zipline');
+      const visit = index => {
+        const s = grid.course.stations[index];
+        m.teleport(s.x, s.y + 0.06, s.z, s.yaw);
+        m.step(12);
+        check(m.P.grounded, 'No floor under ' + s.name);
+      };
+      visit(3);
+      check(!grid.interact(m.P), 'Skipped feeder lock');
+      for (const index of [0, 2, 1, 3, 4, 5]) {
+        visit(index);
+        check(grid.index === index, 'Bad branch selection ' + index);
+        m.queueInteract();
+        check(grid.charging, 'Missed grid input ' + index);
+        if (index === 2) {
+          m.step(60);
+          check(grid.canSync, 'No sync window');
+          m.queueInteract();
+          m.respawn();
+          check(grid.resets === 1 && grid.checkpoint()[0] === m.P.pos.x, 'Wrong checkpoint');
+        } else m.step(150);
+        check(grid.online.has(index), 'Missed station ' + index);
+      }
+      const departure = grid.course.escapeZip.from;
+      m.teleport(departure.x, departure.y - 1.3, departure.z);
+      m.queueInteract();
+      m.step(1);
+      check(m.P.zipline?.data === grid.course.escapeZip, 'Wrong departure handle');
+      m.step(100);
+      check(m.P.moveState !== 'zipline' && m.P.pos.x > departure.x + 12, 'Did not cross arena');
+      if (grid.active) visit(6);
+      check(!grid.active && grid.perfect === 1 && m.profile.gridBest > 0, 'No grid result');
+      document.querySelector('#btn-again').click();
+      check(grid.active && grid.online.size === 0, 'Retry retained progress');
+      const balance = m.profile.credits;
+      grid.update(8, m.P);
+      check(grid.remaining === 150, 'Loading consumed time');
+      visit(0);
+      m.queueInteract();
+      visit(1);
+      check(!grid.charging && grid.online.size === 0, 'Left ring while charging');
+      for (const i of [0, 1, 2]) {
+        visit(i);
+        m.queueInteract();
+        m.step(125);
+        check(grid.online.has(i), 'West-first feeder failed');
+      }
+      grid.update(151, m.P);
+      check(!grid.active && m.profile.credits === balance, 'Bad timeout settlement');
+      document.querySelector('#btn-finish-continue').click();
+      check(!m.isPaused() && m.ultra.mode === 'freerun', 'Cannot return to free run');
+      return { stages, cells: g.cells, buildings: g.buildings, coins: w.coins.length, zips: w.zips.length };
     });
     console.log(report);
     assert.deepEqual(errors, []);

@@ -1035,7 +1035,7 @@ export class AdvancedMusicUI {
         </div>
         <div class="amui-hero-body">
           <div class="amui-hero-title-row">
-            <span class="amui-hero-title">进阶音乐 · 原声母带曲库</span>
+            <span class="amui-hero-title">进阶音乐</span>
             <span class="amui-badge recommend" data-role="badge">推荐开启 · 8首母带原声</span>
             <span class="amui-hero-meta amui-hidden" data-role="meta">WAV · 1/8</span>
           </div>
@@ -1085,7 +1085,12 @@ export class AdvancedMusicUI {
     });
     this._on(previewBtn, 'click', (e) => {
       e.stopPropagation();
-      this._startPreview();
+      if (this.music.on) {
+        this.music.stop();
+        this.settings.musicOn = false;
+        this.saveSettings?.();
+        this.sync();
+      } else this._startPreview();
     });
     this._on(switchBtn, 'click', (e) => {
       e.stopPropagation();
@@ -1313,7 +1318,7 @@ export class AdvancedMusicUI {
     head.appendChild(eq);
     head.appendChild(spinner);
     if (label) {
-      label.textContent = '进阶音乐 · 原声母带曲库';
+      label.textContent = '进阶音乐';
       head.appendChild(label);
     }
     head.appendChild(badge);
@@ -1632,7 +1637,7 @@ export class AdvancedMusicUI {
       if (adv) hero.meta.textContent = formatTag;
 
       if (!adv) {
-        hero.sub.textContent = `${advTotal} 首高规格实录跑酷原声（WAV/MP3）· 点击立即试听 · 快捷键 [${this.hotkeyLabel}]`;
+        hero.sub.textContent = `${advTotal} 首原声曲目 · 点击开启并试听`;
       } else if (isError) {
         hero.sub.textContent = info.error || '点击「试听」或曲目即可开启声音';
       } else if (isLoading) {
@@ -1644,10 +1649,13 @@ export class AdvancedMusicUI {
       }
 
       hero.transport.classList.toggle('amui-hidden', !adv);
-      hero.previewBtn.classList.toggle('amui-hidden', !adv || isOn);
+      hero.previewBtn.classList.toggle('amui-hidden', !adv);
+      hero.previewBtn.textContent = isOn ? '■ 停止' : '▶ 试听';
+      hero.previewBtn.title = isOn ? '停止播放' : '立即试听';
+      hero.previewBtn.setAttribute('aria-label', hero.previewBtn.title);
       hero.switchBtn.classList.toggle('is-on', adv);
       hero.switchBtn.setAttribute('aria-checked', String(adv));
-      hero.switchLabel.textContent = adv ? '已开启' : '开启进阶';
+      hero.switchLabel.textContent = adv ? '已开启' : '开启试听';
     }
 
     /* 2. 局内常驻 HUD 胶囊 */

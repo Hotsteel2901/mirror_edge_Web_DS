@@ -12,12 +12,12 @@ const STORY = [
   {
     id: 'story-1', chapterNum: 1, tag: 'CHAPTER 01', kind: 'campaign',
     name: '第一章 · 潮线', enName: 'HIGH WATER',
-    hook: '停电第七分钟，早已拆掉的防汛站发来了今晚的潮位。',
+    hook: '停电第七分钟，拆掉六年的防汛站，竟发来了今晚的潮位。',
     desc: '取回潮位纸带 → 清出通往广播台的屋顶 → 把纸带送到备用天线',
     time: 215, reward: { credits: 160, xp: 120 },
     enemiesLabel: 'CPF 巡逻警 ×2',
-    introDialogue: radio('LIN', '阿岑，去取那卷纸。老站的打印机靠潮汐发电，停电也能走。'),
-    completeDialogue: radio('CEN', '纸背上有我爸的字。他说，听见三声短哨就往高处跑。'),
+    introDialogue: radio('LIN', '阿岑，去取那卷纸。老站拆了，地下的浮子和屋顶的打印机还连着，靠潮水走。'),
+    completeDialogue: radio('CEN', '纸带盒上有我爸的字。他说，听见三声短哨就往高处跑。'),
     stageDefs: [
       { type: 'reach', label: '取回潮位纸带', dist: [50,95], minSize: 10,
         onCompleteDialogue: radio('CEN', '水位两米七？堤顶才两米四！'),
@@ -69,7 +69,7 @@ const STORY = [
         onCompleteDialogue: radio('LIN', '柜子右边有台手摇读卡机。接上，我来译码。'),
       },
       { type: 'hack', label: '抄录开闸指令', sameRoof: true, hackDuration: 3.8,
-        onCompleteDialogue: radio('CEN', '这张单子每年自动续签。阿岑，身后有人！'),
+        onCompleteDialogue: radio('CEN', '这张单子每年都自动续签。林台，原件在哪？'),
       },
       { type: 'clear', label: '击退追兵保住底单', dist: [65,115], minSize: 12, squad: ['pursuit','patrol'], squadTag: 'ch3-icarus', alertImmediate: true, alarm: 30,
       },
@@ -124,12 +124,12 @@ const STORY = [
   {
     id: 'story-6', chapterNum: 6, tag: 'CHAPTER 06', kind: 'campaign',
     name: '第六章 · 第三声哨', enName: 'THREE WHISTLES',
-    hook: '广播只能再撑一分钟。潮峰、渡船和全城的屋顶，都在等一个信号。',
+    hook: '备用广播的电压正在下降。潮峰、渡船和全城的屋顶，都在等一个信号。',
     desc: '接通应急电源 → 切断过期的疏散录音 → 守住发射阵列 → 上传实时潮位和撤离线 → 到高处发出第三声短哨',
     time: 325, reward: { credits: 600, xp: 520 },
-    enemiesLabel: '全兵种终极围剿（特警/重装/追捕警）',
+    enemiesLabel: '全兵种围剿（特警/重装/追捕警）',
     introDialogue: radio('HE', '船靠上了。可对岸还有人往地下走，广播里叫他们去坐地铁！'),
-    completeDialogue: radio('HE', '四十一人，全到了。阿岑，听见了吗？对岸也有人在吹哨。'),
+    completeDialogue: radio('HE', '四十一人，全到了。阿岑，听见了吗？对岸多吹了一声，长的。'),
     stageDefs: [
       { type: 'hack', label: '接通应急电源', dist: [80,140], district: 'DOWNTOWN', minSize: 12, hackDuration: 3.4, ambientSquad: ['swat','heavy'], squadTag: 'ch6-s1', alarm: 35,
         onCompleteDialogue: radio('CEN', '第一声。电压在掉，把旧录音停了。'),
@@ -145,6 +145,97 @@ const STORY = [
       },
       { type: 'reach', label: '到高处发出第三声短哨', dist: [80,155], preferHelipad: true, district: 'DOWNTOWN', minSize: 12, alarm: 30,
       },
+    ],
+  },
+  {
+    id: 'story-7', chapterNum: 7, tag: 'CHAPTER 07', kind: 'campaign',
+    name: '第七章 · 第四声', enName: 'THE REPLY',
+    hook: '三声短哨过后，对岸又响了一长声。那是老站请求人工接管的信号。',
+    desc: '接收值班员来电 → 取出封存的底片 → 对读两联签字 → 把原件送到林台手里',
+    time: 295, reward: { credits: 520, xp: 390 }, enemiesLabel: '巡逻警与特警',
+    introDialogue: radio('HE', '四十一人都上岸了。对岸那声长哨还在响，每隔半分钟一次。'),
+    completeDialogue: radio('LIN', '正联和副联对上了。先救泵房，等电一来，我就能读出是谁改了值班表。'),
+    stageDefs: [
+      { type: 'reach', label: '在接收塔听取长哨', dist: [65,115],
+        onCompleteDialogue: radio('LIN', '老站的机械哨接上了浮子。闸门卡住才会长鸣。去档案柜，找开闸单的副联。') },
+      { type: 'clear', label: '突破档案柜封锁', dist: [85,140], minSize: 14, squad: ['patrol','swat','patrol'],
+        onCompleteDialogue: radio('CEN', '找到了。柜底还有张底片，背面全是我爸写的铅笔字。') },
+      { type: 'hack', label: '对读两联签字与日期', sameRoof: true, hackDuration: 4,
+        onCompleteDialogue: radio('CEN', '他签的是六年前的一次试闸，限时十一秒。正联上写着截止时间的那一栏被裁掉了。') },
+      { type: 'evade', label: '带原件离开巡查区', dist: [110,160], alarm: 32,
+        onStartDialogue: radio('LIN', '十一秒，正好是广播少掉的长度。先把底片给我，别让它沾水。') },
+    ],
+  },
+  {
+    id: 'story-8', chapterNum: 8, tag: 'CHAPTER 08', kind: 'campaign',
+    name: '第八章 · 借一盏灯', enName: 'ISLAND GRID',
+    hook: '旧港还剩一组能用的蓄电池。林台关掉了自己的发射机，把电留给你。',
+    desc: '登上西侧配电场 → 恢复两条支路 → 攀上高架 → 通过玻璃栈道 → 并网并撤离',
+    time: 360, reward: { credits: 570, xp: 440 }, enemiesLabel: '设施抢修 · 站定自动接入',
+    introDialogue: radio('LIN', '到西侧配电场。西墙红管能从街面直达屋顶。站稳接通主柜，我马上切掉发射机。'),
+    completeDialogue: radio('LIN', '喂？听见了吗？泵房的水退了半级台阶。还有……屏幕上有我的工号。'),
+    stageDefs: [
+      { type: 'hack', station: 0, label: '沿西墙红管登顶，接入主柜', hackDuration: 2,
+        onCompleteDialogue: radio('LIN', '小禾接手。接下来你们只能用短波。三，二——') },
+      { type: 'hack', station: 1, label: '恢复西南侧逆变器', hackDuration: 2.4,
+        onCompleteDialogue: radio('HE', '码头上的灯闪了一下。先别合总闸，东边冷却泵还没动。') },
+      { type: 'hack', station: 2, label: '给东侧冷却泵供电', hackDuration: 2.4,
+        onCompleteDialogue: radio('HE', '听见水声了。朝北看，红管上面就是调相器。') },
+      { type: 'hack', station: 3, label: '沿北侧红管攀上二层调相', hackDuration: 2.6,
+        onCompleteDialogue: radio('CEN', '两根指针重合了。小禾，帮我盯着水位。') },
+      { type: 'reach', station: 4, label: '巡检西塔母线',
+        onCompleteDialogue: radio('HE', '三米一，还没往上涨。往南过玻璃桥，最后一道闸在桥头。') },
+      { type: 'hack', station: 5, label: '在南塔接入电网', hackDuration: 3.2,
+        onCompleteDialogue: radio('CEN', '总闸合上了。林台？听得见我吗？') },
+      { type: 'reach', station: 6, label: '沿滑索降到撤离区' },
+    ],
+  },
+  {
+    id: 'story-9', chapterNum: 9, tag: 'CHAPTER 09', kind: 'campaign',
+    name: '第九章 · 值班人', enName: 'ON RECORD',
+    hook: '林台承认改过那份表。要打开最后一道闸，他必须把当晚的录音交给全城。',
+    desc: '找到值班录音 → 接通审计台 → 护住短波转播 → 找回试闸单的截止页 → 公开原件',
+    time: 330, reward: { credits: 650, xp: 480 }, enemiesLabel: '重装防暴与追捕警',
+    introDialogue: radio('CEN', '林台，六年前那晚，你和我爸在一个班。你说他签完就没再回来。'),
+    completeDialogue: radio('LIN', '我把工号和原声一起交出去了。巡查队撤了。阿岑，对不起，我让你等了六年。'),
+    stageDefs: [
+      { type: 'reach', label: '取到值班室的备用录音', dist: [70,130],
+        onCompleteDialogue: radio('LIN', '他说十一秒到了就关闸。那晚主机坏了，我把演练带接进了应急广播。') },
+      { type: 'hack', label: '恢复值班日志', dist: [65,120], hackDuration: 4,
+        onCompleteDialogue: radio('LIN', '为了让它一直重播，我折住截止栏再扫描。后来新系统每年照着扫描件续期。') },
+      { type: 'clear', label: '守住短波转播器', dist: [75,130], minSize: 14, squad: ['heavy','pursuit','swat'], alarm: 28,
+        onCompleteDialogue: radio('HE', '难怪我一开口，报时声就盖过来。演练带每圈正好十一秒。') },
+      { type: 'hack', label: '展开纸页，扫描截止栏', dist: [60,105], hackDuration: 3.8,
+        onCompleteDialogue: radio('CEN', '纸缝里还有一行字。爸留下的手动关闸顺序，先外闸，再内闸。') },
+      { type: 'evade', label: '赶到公开频道交出两联原件', dist: [90,150], alarm: 36,
+        onStartDialogue: radio('LIN', '把我这段话也播出去。让值班室听见，才能撤掉自动续期。') },
+    ],
+  },
+  {
+    id: 'story-10', chapterNum: 10, tag: 'CHAPTER 10', kind: 'campaign',
+    name: '第十章 · 潮退以后', enName: 'LOW TIDE',
+    hook: '第一班渡船等在岸边。涨潮结束前，阿岑要走完父亲最后一次巡堤的路。',
+    desc: '解除自动续期 → 关闭外闸 → 等待水位平衡 → 关闭内闸 → 报平安 → 交回值班钥匙',
+    time: 365, reward: { credits: 820, xp: 640 }, enemiesLabel: '无追捕 · 最终巡堤',
+    introDialogue: radio('HE', '值班室签收了。阿岑，我替你数水尺上的格子。你跑，我报数。'),
+    completeDialogue: [
+      ...radio('HE', '旧港，四十一人签到。今天的第一班船，有人要搭吗？'),
+      ...radio('CEN', '留三个座位吧。我、你，还有林台。他得亲自把这份值班表送回去。'),
+      ...radio('LIN', '收到。今天的潮位，一米六。记录人三名。交班。'),
+    ],
+    stageDefs: [
+      { type: 'hack', label: '注销旧演练，恢复人工值守', dist: [65,110], hackDuration: 3.5,
+        onCompleteDialogue: radio('LIN', '续期停了。三台水尺现在都在走，外闸交给你。') },
+      { type: 'hack', label: '切断外海来水', dist: [85,145], hackDuration: 4,
+        onCompleteDialogue: radio('HE', '三米，二米九……外闸到底了。等两边的水齐平。') },
+      { type: 'reach', label: '赶往观测点核对水位', dist: [90,135],
+        onCompleteDialogue: radio('CEN', '两根白线叠上了。爸那晚就是在这里等的吧。') },
+      { type: 'hack', label: '关闭内闸，恢复排水', dist: [70,135], hackDuration: 4.5,
+        onCompleteDialogue: radio('LIN', '他那晚留下来手摇关闸，救下了末班船。我一直没敢把那张纸送到你家。') },
+      { type: 'reach', label: '登上信号台，向两岸报平安', preferHelipad: true,
+        onCompleteDialogue: radio('HE', '台阶全露出来了。你听，渡船在按喇叭。') },
+      { type: 'reach', label: '交回钥匙，签下新值班表', dist: [65,115],
+        onStartDialogue: radio('CEN', '林台，留着我爸那张纸。新表格上，开始和结束时间都要有人签名。') },
     ],
   },
 ];
@@ -168,6 +259,7 @@ export class MissionSystem {
     this.active = null;
     this.offers = [];
     this.story = null;
+    this.transcript = [];
     this.daily = null;
     this.lastRefresh = -999;
     this.time = 0;
@@ -193,6 +285,7 @@ export class MissionSystem {
 
   _emitDialogue(lines) {
     if (!lines || !lines.length) return;
+    this.transcript.push(...lines);
     const cb = this.onDialogue || (this.deps.hooks && this.deps.hooks.onDialogue);
     if (typeof cb === 'function') cb(lines);
   }
@@ -460,7 +553,10 @@ export class MissionSystem {
     for (let i = 0; i < def.stageDefs.length; i++) {
       const sd = def.stageDefs[i];
       let spot = null;
-      if (sd.sameRoof && prevSpot) {
+      if (sd.station !== undefined) {
+        const { x, y, z } = this.world.powerCourse.stations[sd.station];
+        spot = { x, y, z, roof: null };
+      } else if (sd.sameRoof && prevSpot) {
         spot = prevSpot;
       } else if (sd.preferHelipad) {
         spot = this.pickHelipadFrom(ax, az, ay, usedRoofs);
@@ -483,6 +579,7 @@ export class MissionSystem {
 
       stages.push({
         type: sd.type || 'reach',
+        station: sd.station,
         x: spot.x,
         y: spot.y + 1.55,
         z: spot.z,
@@ -771,10 +868,17 @@ export class MissionSystem {
     if (!mission) return false;
     const P = this.player;
     if (!P) return false;
+    if (mission.story && (mission.storyIndex ?? 0) > this.getNextStoryIndex()) return false;
     if (this.active) this.abandon(true);
+    this.transcript.length = 0;
+    this.deps.hooks?.onClearDialogue?.();
 
     /* 若玩家从任务板接取的是缓存剧情，重新围绕当前位置生成安全屋顶链 */
-    if (mission.story) mission = this.buildStoryMission(mission.storyIndex || 0);
+    if (mission.story) {
+      mission = this.buildStoryMission(mission.storyIndex || 0);
+      if (mission.chapterNum === 10 && this.deps.combat) this.deps.combat.alarm = 0;
+    }
+    for (const stage of mission.stages) stage.squadSpawned = false;
 
     mission.state = 'active';
     mission.stage = 0;
@@ -818,6 +922,7 @@ export class MissionSystem {
   abandon(quiet) {
     if (!this.active) return;
     this._clearAllMissionSquads();
+    this.deps.hooks?.onClearDialogue?.();
     if (this.active.story || this.active.daily) {
       this.active.state = 'offer';
     } else {
@@ -896,7 +1001,9 @@ export class MissionSystem {
         if (dist2 < 12.0 && Math.abs(dy) < 6.5) stageDone = true;
       }
     } else if (st.type === 'hack') {
-      const inRange = dist2 < 22.0 && Math.abs(dy) < 6.0;
+      const inRange = st.station !== undefined
+        ? P.grounded && dist2 < 2.25 ** 2 && Math.abs(dy) < 1.4
+        : dist2 < 22.0 && Math.abs(dy) < 6.0;
       if (inRange) {
         st.hackProgress = clamp((st.hackProgress || 0) + dt / Math.max(0.5, st.hackDuration || 3.2), 0, 1);
         this._hackBeepAcc += dt;
@@ -913,7 +1020,9 @@ export class MissionSystem {
       }
     } else {
       /* reach / evade */
-      if (dist2 < 12.25 && Math.abs(dy) < 6.5) stageDone = true;
+      stageDone = st.station !== undefined
+        ? P.grounded && dist2 < 2.25 ** 2 && Math.abs(dy) < 1.4
+        : dist2 < 12.25 && Math.abs(dy) < 6.5;
     }
 
     if (stageDone) {
@@ -1013,7 +1122,7 @@ export class MissionSystem {
         enName: m.enName,
         subtitle: (m.storyIndex + 1) < STORY.length
           ? '下一章已解锁：' + STORY[m.storyIndex + 1].name
-          : '旧港 41 人全部撤离。对岸传来了回应。',
+          : '两道闸门已关闭 · 旧港恢复通航 · 全剧终',
         credits,
         xp,
         bonus,

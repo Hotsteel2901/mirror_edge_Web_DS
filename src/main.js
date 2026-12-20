@@ -11,7 +11,7 @@ import { net } from './net.js';
 import { buildWorld } from './world.js';
 import { createPlayer } from './player.js';
 import { CombatSystem } from './combat.js';
-import { MissionSystem } from './missions.js';
+import { MissionSystem, STORY } from './missions.js';
 import { TouchControls } from './touch.js';
 import { UltraSystem } from './ultra.js';
 import { PowerRun } from './power-run.js';
@@ -306,7 +306,7 @@ let paused = false;
 let recordsOpen = false;
 let runStarted = false;
 let runTime = 0;
-let menuTime = 0;
+
 let toastTimer = 0;
 let achToastTimer = 0;
 let currentPrompt = '';
@@ -1087,7 +1087,7 @@ const ACH_DEFS = [
   { id: 'disarm10', icon: '💥', name: '反应时间', desc: '近战缴械 10 名守卫', test: (s) => (s.kills || 0) >= 10 },
   { id: 'credit1k', icon: '💳', name: '信用良好', desc: '累计获得 1000 信用点', test: () => profile.totalCredits >= 1000 },
   { id: 'contract5', icon: '📦', name: '可靠信使', desc: '完成 5 份城市委托', test: () => profile.missionHistory >= 5 },
-  { id: 'storydone', icon: '📖', name: '她的故事', desc: '完成全部剧情行动', test: () => profile.story >= 6 },
+  { id: 'storydone', icon: '📖', name: '她的故事', desc: '完成全部剧情行动', test: () => profile.story >= STORY.length },
   { id: 'skillmax', icon: '🧠', name: '全副武装', desc: '任意技能升到满级', test: () => { for (const k in profile.skills) if (profile.skills[k] >= 3) return true; return false; } },
   { id: 'lv10', icon: '🎖️', name: '资深跑者', desc: '跑者等级达到 10', test: () => profile.level >= 10 },
   { id: 'online', icon: '🛰️', name: '城市同跑', desc: '联机时与其他跑者同场', test: () => net.count >= 1 },
@@ -1688,7 +1688,7 @@ function updateHUD(dt) {
       needMissionDot: !(missions && missions.active),
     });
   }
-  if (powerRun?.charging) prompt = '保持站位 · 正在接通供电';
+  if (powerRun?.charging) prompt = powerRun.canSync ? (isTouch ? '点互动 · 精准合闸' : '<b>E</b> 精准合闸') : '保持站位 · 正在接通供电';
   else if (canPower) prompt = isTouch ? '点击 <b>互动</b> 接通节点' : '<b>E</b> 接通节点';
   else if (!storyUI && meleeNear < 3.0) prompt = isTouch ? '点击 <b>缴械</b> · 近战反击（反应时间）' : '<b>F</b> 近战 · 缴械（反应时间）';
   else if (zipHandle?.end === 'to') {
@@ -1733,7 +1733,7 @@ function updateHUD(dt) {
   /* 屏幕外目标：最近金币 + 下一光门 + 最近的联机跑者 */
   camera.updateMatrixWorld();
   camera.matrixWorldInverse.copy(camera.matrixWorld).invert();
-  const target = nearestCoinPos();
+  const target = powerRun?.active ? null : nearestCoinPos();
   const gateTarget = powerRun?.active ? null : nextGatePos();
   updateMarker(dom.marker, target, 30);
   updateMarker(dom.marker2, gateTarget, 30);
@@ -1844,7 +1844,7 @@ function setPaused(v) {
   }
 }
 function togglePause() {
-  if (gameState !== 'playing') return;
+  if (gameState !== 'playing' || !dom.finish.classList.contains('hidden')) return;
   if (missionsOpen) { toggleMissions(false); return; }
   if (shopOpen) { toggleShop(false); return; }
   if (recordsOpen) { toggleRecords(false); return; }
@@ -1906,6 +1906,14 @@ function missionCard(m, cls) {
 function renderMissions() {
   if (!missions) return;
   missionRefs.clear();
+  const log = $('radio-log');
+  log.hidden = !missions.transcript.length;
+  const speakers = { LIN: '林台', CEN: '阿岑', HE: '小禾' };
+  log.querySelector('div').replaceChildren(...missions.transcript.map(line => {
+    const entry = document.createElement('p');
+    entry.textContent = (speakers[line.speaker] || line.speaker) + '　' + line.text;
+    return entry;
+  }));
   const story = missions.story;
   if (missions.storyDone()) {
     dom.storyList.innerHTML = '<div class="mcard story"><div class="mname">剧情已全部完成</div><div class="mdesc">这座城市的每一条屋顶线都记得你。</div></div>';
@@ -1927,7 +1935,7 @@ function renderMissions() {
     + '<div class="mfoot"><span class="mrew">' + (dinfo.done ? '—' : '+320 ¢<span>+260 XP</span>') + '</span>'
     + (dinfo.done ? '' : '<button class="btn small" data-mid="' + (daily ? daily.id : '') + '" data-act="accept-daily">开始</button>')
     + '</div></div>';
-  missionRefs.forEach(() => {});
+
   if (daily) missionRefs.set(daily.id, daily);
   dom.missionsPanel.querySelectorAll('button[data-act]').forEach((btn) => {
     btn.addEventListener('click', () => {
@@ -1951,6 +1959,10 @@ function renderMissions() {
   };
 }
 function toggleMissions(force) {
+  if (powerRun?.active && force !== false) {
+    showToast('复电行动中 · 结束后可接取城市任务', 1800);
+    return;
+  }
   if (gameState !== 'playing') return;
   missionsOpen = force !== undefined ? force : !missionsOpen;
   dom.missionsPanel.classList.toggle('hidden', !missionsOpen);
@@ -2050,7 +2062,13 @@ function toggleRecords(force) {
     requestLock();
   }
 }
-function showFinishCard({ title, sub, time, best }) {
+function showFinishCard({ title, sub, time, best, power }) {
+  dom.finish.querySelector('.tag').textContent = power ? 'CITY GRID · 供电报告' : 'RUN COMPLETE · 挑战完成';
+  const summary = $('power-summary');
+  summary.hidden = !power;
+  summary.textContent = power ? power.splits.join('　·　') : '';
+  dom.statCp.previousElementSibling.textContent = power ? '精准合闸' : '完成路线';
+  dom.statRoute.previousElementSibling.textContent = power ? '供电回撤' : '计时挑战 / 纪录';
   dom.finishTitle.textContent = title;
   dom.finishSub.textContent = sub;
   dom.finishTime.textContent = fmtTime(time);
@@ -2058,8 +2076,8 @@ function showFinishCard({ title, sub, time, best }) {
   dom.statMaxspeed.textContent = `${stats.maxSpeed.toFixed(1)} m/s`;
   dom.statJumps.textContent = String(stats.jumps);
   dom.statDeaths.textContent = String(stats.deaths);
-  dom.statCp.textContent = `${stats.routesDone}/${routes.length}`;
-  dom.statRoute.textContent = `${stats.trialsDone} 次 · ${stats.records} 纪录`;
+  dom.statCp.textContent = power ? power.perfect + "/6" : `${stats.routesDone}/${routes.length}`;
+  dom.statRoute.textContent = power ? power.resets + " 次" : `${stats.trialsDone} 次 · ${stats.records} 纪录`;
   dom.finish.classList.remove('hidden');
   if (document.pointerLockElement === dom.canvas) document.exitPointerLock();
   paused = true;
@@ -2073,7 +2091,7 @@ function renderRecords() {
   dom.recRoute.textContent = `${flowSave.gates || 0} 门 · ${completedRoutes.size}/${routes.length} 条路线`;
   const pr = document.getElementById('rec-profile');
   if (pr) pr.innerHTML = '信用点 <b>' + profile.credits + '</b> · 等级 <b>' + profile.level + '</b> ' + rankName()
-    + ' · 剧情 <b>' + Math.min(profile.story, 6) + '/6</b> · 委托 <b>' + profile.missionHistory + '</b>';
+    + ' · 剧情 <b>' + Math.min(profile.story, STORY.length) + '/' + STORY.length + '</b> · 委托 <b>' + profile.missionHistory + '</b>';
   dom.achList.innerHTML = ACH_DEFS.map((a) => {
     const ok = unlockedAch.has(a.id);
     return `<div class="ach ${ok ? 'unlocked' : ''}"><div class="ico">${a.icon}</div><div><b>${a.name}</b><span>${a.desc}</span></div></div>`;
@@ -2157,6 +2175,7 @@ function resetRun() {
 }
 function quitToMenu() {
   powerRun?.cancel();
+  if (ultra.mode === 'power') ultra.setGameMode('freerun');
   if (missions && missions.active) missions.abandon(true);
   if (storyUI) {
     storyUI.clearDialogue();
@@ -2183,7 +2202,7 @@ function quitToMenu() {
 dom.btnStart.addEventListener('click', startGame);
 for (const id of ['btn-start-power', 'btn-pause-power']) {
   $(id).addEventListener('click', () => {
-    ultra.setGameMode('power');
+    ultra.setGameMode('power', false);
     startGame();
   });
 }
@@ -2401,7 +2420,7 @@ function updateGame(dt, elapsed = dt) {
     updateTrial(elapsed);
     updateRoutes();
   }
-  if (combat) {
+  if (combat && !restoringPower && ![8, 10].includes(missions?.active?.chapterNum)) {
     const alarmNow = combat.alarm > 0;
     if (alarmNow !== _alarmWas) {
       _alarmWas = alarmNow;
@@ -2444,18 +2463,11 @@ function updateGame(dt, elapsed = dt) {
   }
 }
 
-function updateAttract(dt) {
-  menuTime += dt;
-  const a = menuTime * 0.05;
-  camera.position.set(70 + Math.sin(a) * 55, 34 + Math.cos(a * 0.7) * 10, 46 + Math.cos(a) * 55);
-  camera.lookAt(52, 17, 0);
-  camera.fov = settings.fov;
-  camera.updateProjectionMatrix();
+// The opaque menu covers the canvas. Keep audio and networking live without
+// simulating or drawing the city behind it.
+function updateMenu(dt) {
   audio.updateWind(0.4, true);
-  arms.visible = false;
   music.setIntensity(0.28);
-  if (world) world.updateAmbient(dt, performance.now() * 0.001);
-  updateRemoteAvatars(dt);
   net.update(dt);
   net.sendState(false, [0, -999, 0, 0, 0, 0, 1, flowSave.best]);
 }
@@ -2482,7 +2494,7 @@ function loop(now) {
     arms.visible = true;
     updateGame(simDt, elapsed);
   } else if (gameState === 'menu') {
-    updateAttract(dt);
+    updateMenu(dt);
   } else {
     updateHUD(0);
     updateCamera(dt);
@@ -2501,6 +2513,7 @@ function loop(now) {
   }
   music.update(dt);
   ultra.update(dt, gameState === 'playing' && !paused && !ultra.emoteOpen, elapsed);
+  if (gameState === 'menu') return;
   const pulse = 0.5 + Math.sin(now * 0.004) * 0.12;
   for (const m of world.pulseMats) {
     if (m.emissiveIntensity === undefined) continue;
@@ -2561,6 +2574,10 @@ scene.traverse((o) => {
     teleport: (...position) => player.teleport(...position),
     onToast: showToast,
     onFinish: showFinishCard,
+    onPower: (station, perfect) => {
+      world.burst(new THREE.Vector3(station.x, station.y + 0.9, station.z), perfect ? 0xffdb54 : 0x54ffdd,
+        perfect ? 32 : 18, { additive: true, life: 0.8, upBias: 1.3, spread: 3.1 });
+    },
   });
   P = player.P;
   P.fov = settings.fov;
@@ -2619,6 +2636,7 @@ scene.traverse((o) => {
     combat,
     hooks: {
       onToast: (t, ms) => showToast(t, ms),
+      onClearDialogue: () => storyUI?.clearDialogue(),
       onDialogue: (lines) => { if (storyUI) storyUI.pushDialogue(lines); },
       onChapterBanner: (info) => {
         if (storyUI) {
@@ -2641,12 +2659,12 @@ scene.traverse((o) => {
     getChapters: () => missions.getStoryChapters(),
     getNextIndex: () => missions.getNextStoryIndex(),
     onStartChapter: (idx) => {
-      if (ultra.mode === 'power') ultra.setGameMode('freerun');
+      if (ultra.mode !== 'freerun') ultra.setGameMode('freerun');
       startGame();
       missions.startStoryChapter(idx);
     },
     onOpenMissions: () => {
-      if (ultra.mode === 'power') ultra.setGameMode('freerun');
+      if (ultra.mode !== 'freerun') ultra.setGameMode('freerun');
       startGame();
       toggleMissions(true);
     },

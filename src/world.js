@@ -889,6 +889,7 @@ export async function buildWorld(scene, progress = () => {}) {
   world.corridor = corridor;
   /* 地标保留区：不生成普通楼 */
   const RESERVED = [
+    { x: -52, z: -98, hw: 18, hd: 16 }, // relay arena, including the departure deck
     { x: 138, z: -184, hw: 18, hd: 18 },  // The Shard
     { x: 92, z: 92, hw: 22, hd: 22 },     // 施工区
     { x: -184, z: 138, hw: 20, hd: 20 },  // 公园广场
@@ -4014,7 +4015,7 @@ export async function buildWorld(scene, progress = () => {}) {
       addSlideGantry(ax - 5, ay, az, true, 5.6);
       addWallrunX({ x0: ax + 1, x1: ax + 12, faceZ: az - 3.6, thickness: 0.5, y0: ay, y1: ay + 4.8, normalZ: 1, direction: 1, zoneZ0: az - 4.0, zoneZ1: az - 1.2 });
       addWallrunX({ x0: ax + 4, x1: ax + 15, faceZ: az + 3.6, thickness: 0.5, y0: ay, y1: ay + 4.8, normalZ: -1, direction: 1, zoneZ0: az + 1.2, zoneZ1: az + 4.0 });
-      addUpdraftVent(ax + 12, ay, az - 10, 26, 52);
+      addUpdraftVent(ax + 14.6, ay, az - 10, 14, 52);
       /* 竞技场二层悬空跑道 */
       addBoxMesh(ax - 12, ax + 12, ay + 8.5, ay + 9.4, az - 13, az - 7, [runnerMatPlain, runnerMatPlain, roofMat, darkTrimMat, runnerMatPlain, runnerMatPlain], { extra: { name: 'arenaDeck', mantle: true, surface: 'metal' } });
       for (const ox of [-12, -4, 4, 12]) {
@@ -4024,11 +4025,13 @@ export async function buildWorld(scene, progress = () => {}) {
       }
       batcher.box(23.6, 0.12, 0.12, ax, ay + 9.44, az - 12.75, neonCyanMat);
       addSpringboard(ax - 10, ax - 7.5, ay + 9.4, ay + 9.75, az - 12.65, az - 11.1, [16.5, 13.0, 4.0]);
-      addClimbEntry(ax - 14, az - 10, ay, ay + 9.4, ax - 11, az - 10, ax - 15, az - 10);
+      for (const offset of [-10, 9]) {
+        addClimbEntry(ax + offset, az - 5.9, ay, ay + 9.4, ax + offset, az - 8.6, ax + offset, az - 4.6);
+      }
       /* 撤离平台与二层跑道同高，北侧留给跑者，栏杆收住外侧三个边缘。 */
       addBoxMesh(ax - 18, ax - 11.8, ay + 8.8, ay + 9.4, az - 13, az - 7, roofMat,
         { extra: { name: 'powerExtraction', mantle: true, surface: 'metal' } });
-      for (const side of [-13, -7]) {
+      for (const side of [-13]) {
         batcher.box(6.1, 0.09, 0.13, ax - 14.95, ay + 10.3, az + side, neonCyanMat);
         addCollider(ax - 18, ax - 12, ay + 9.4, ay + 10.35, az + side - 0.08, az + side + 0.08,
           'solid', { name: 'extractionRail', surface: 'metal' });
@@ -4039,11 +4042,34 @@ export async function buildWorld(scene, progress = () => {}) {
       }
       addBoxMesh(ax - 18, ax - 17.83, ay + 9.4, ay + 10.35, az - 13, az - 7, glassMat,
         { extra: { name: 'extractionRail', surface: 'glass' } });
+      // A narrow glass return path leaves the fast floor route unobstructed.
+      addClimbEntry(ax - 18.45, az + 4, 0, ay, ax - 16.8, az + 4, ax - 19.5, az + 4);
+      const upper = ay + 9.4;
+      addBoxMesh(ax - 16.6, ax - 13.4, upper - 0.38, upper, az - 7, az + 8, glassMat,
+        { extra: { name: 'gridWalk', mantle: true, surface: 'glass' } });
+      addBoxMesh(ax - 18, ax - 10, upper - 0.5, upper, az + 8, az + 14, roofMat,
+        { extra: { name: 'gridDock', mantle: true, surface: 'metal' } });
+      for (const x of [ax - 16.55, ax - 13.45]) {
+        batcher.box(0.12, 0.08, 15, x, upper, az + 0.5, neonCyanMat);
+        for (let i = 0; i < 5; i++) {
+          batcher.strut(x, upper - 0.4, az - 7 + i * 3, x, upper - 1, az - 5.5 + i * 3, 0.14, darkTrimMat);
+          batcher.strut(x, upper - 1, az - 5.5 + i * 3, x, upper - 0.4, az - 4 + i * 3, 0.14, darkTrimMat);
+        }
+      }
+      for (const x of [ax - 17.5, ax - 10.5]) {
+        batcher.cyl(0.22, 0.36, 9, 10, x, ay + 4.5, az + 13.5, darkTrimMat);
+        addCollider(x - 0.26, x + 0.26, ay, upper, az + 13.24, az + 13.76, 'solid', { name: 'dockColumn' });
+      }
+      addClimbEntry(ax - 12, az + 7.25, ay, upper, ax - 12, az + 9, ax - 12, az + 6);
+      const escapeZip = addZipEntry([ax - 10.8, upper + 1.3, az + 12], [ax + 6, ay + 1.8, az + 12]);
       const relayPositions = [
-        ['1 / 3 · 配电中继', ax - 13, ay, az - 5.8, -Math.PI / 2],
-        ['2 / 3 · 通风中继', ax + 11, ay, az - 7.0, Math.PI / 2],
-        ['3 / 3 · 高架中继', ax + 3, ay + 9.4, az - 10, Math.PI / 2],
-        ['撤离平台', ax - 15, ay + 9.4, az - 10, Math.PI / 2],
+        ['主配电柜', ax - 13, ay, az - 5, -2.65],
+        ['西侧逆变器', ax - 7, ay, az + 10, -Math.PI / 2],
+        ['东侧冷却泵', ax + 12, ay, az + 7, 0],
+        ['高架调相器', ax + 6, upper, az - 10, Math.PI / 2],
+        ['西塔母线', ax - 15, upper, az - 10, Math.PI],
+        ['南塔并网柜', ax - 14, upper, az + 11, -Math.PI / 2],
+        ['码头撤离区', ax + 12, ay, az + 12, -Math.PI / 2],
       ];
       const stations = relayPositions.map(([name, x, y, z, yaw], index) => {
         batcher.box(2.75, 0.05, 2.75, x, y + 0.03, z, hazardMat);
@@ -4053,7 +4079,11 @@ export async function buildWorld(scene, progress = () => {}) {
           batcher.box(2.25, 0.075, 0.1, x, y + 0.067, z + side * 1.18, lamp);
           batcher.box(0.10, 0.075, 2.25, x + side * 1.18, y + 0.067, z, lamp);
         }
-        if (index < 3) {
+        if (index < relayPositions.length - 1) {
+          for (let i = 0; i < 4; i++) {
+            batcher.box(0.32, 0.04, 0.05, x, y + 0.28 + i * 0.11, z - 0.94, metalTopMat);
+          }
+          batcher.cyl(0.08, 0.08, 0.22, 10, x, y + 1.35, z - 1.16, lamp);
           batcher.box(0.36, 1.12, 0.48, x, y + 0.56, z - 1.2, darkTrimMat);
           batcher.box(0.56, 0.37, 0.57, x, y + 1.06, z - 1.16, whiteMat);
           batcher.box(0.37, 0.19, 0.035, x, y + 1.08, z - 0.87, lamp);
@@ -4065,9 +4095,14 @@ export async function buildWorld(scene, progress = () => {}) {
         beacon.position.set(x, y + 3.55, z);
         beacon.visible = false;
         scene.add(beacon);
-        return { name, x, y, z, yaw, lamp, beacon };
+        const ring = new THREE.Mesh(new THREE.TorusGeometry(1.55, 0.055, 6, 32), lamp);
+        ring.rotation.x = Math.PI / 2;
+        ring.position.set(x, y + 0.15, z);
+        ring.visible = false;
+        scene.add(ring);
+        return { name, x, y, z, yaw, lamp, beacon, ring };
       });
-      world.powerCourse = { start: [ax - 16.9, ay + 0.06, az + 1.8, -Math.PI / 2], stations };
+      world.powerCourse = { start: [ax - 16.9, ay + 0.06, az + 1.8, -0.52], stations, escapeZip };
     }
 
     /* 地标 B：双子玻璃塔连廊（Twin Glass Skybridge）[118, 44, -92] */
